@@ -1,7 +1,7 @@
 // Nabız çekirdeği: yüzün/parmağın bölgelerinden gelen R,G,B serilerinden nabız çıkarır.
 // Yüz modu:    yeşil kanal, bölge bölge; hareketle açıklanabilen kısım çıkarılır, gürültülü bölgeler
 //              az sayılır, kanıt zamanla biriktirilir (Follower). Yöntem ve ayarlar, nabzı tıbbi cihazla
-//              ölçülmüş 15 gerçek kişinin videosunda seçildi (MCD-rPPG veri kümesi, CC BY 4.0).
+//              ölçülmüş 16 gerçek kişinin videosunda seçildi (MCD-rPPG veri kümesi, CC BY 4.0).
 //              Kamera görüntüsü kırmızı ve maviyi kaba sakladığı için renk karışımları (POS, CHROM)
 //              aynı kişilerde belirgin biçimde daha kötüydü.
 // Parmak modu: flaşla aydınlanan parmaktan dönen ışığın parlaklık değişimi.
@@ -232,8 +232,9 @@
   // Son 10 sn'de her nabız adayı için kanıt: o hızda bir dalga, sinyalin ne kadarını açıklıyor?
   function likelihood(sig) {
     const x = sig.slice(-LOOK_S * FS), T = x.length / FS;
-    // Yavaş dalgalanmalar düşük nabız gibi görünür; frekansla çarpmak onları bastırır.
-    const power = spectrum(x).map((p, k) => p * (MIN_BPM + k * STEP_BPM)), total = power.reduce((a, b) => a + b, 0) * STEP_BPM;
+    // Yavaş dalgalanmalar düşük nabız gibi görünür; frekansla çarpmak onları bastırır. Üs 0,75: 1 gerçek
+    // yavaş nabızları da eziyordu, 0,5 nabızsız görüntüde daha sık sayı uyduruyordu (araclar/README.md).
+    const power = spectrum(x).map((p, k) => p * (MIN_BPM + k * STEP_BPM) ** 0.75), total = power.reduce((a, b) => a + b, 0) * STEP_BPM;
     if (!(total > 0)) return power.fill(0);
     const share = power.map((p) => p * 1.5 * (60 / T) / total);
     return share.map((s, k) => {

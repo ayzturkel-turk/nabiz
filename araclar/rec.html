@@ -28,6 +28,8 @@ for(const name of names){try{
  const orig=CanvasRenderingContext2D.prototype.drawImage;
  const view=document.createElement('canvas');window.TEST_FRAME=view;const vx=view.getContext('2d',{willReadFrequently:true});
  wctx.drawImage=(_,...a)=>orig.call(wctx,view,...a);
+ const bg=()=>{const S=X('run').sampler,o=S.outline;if(!o)return null;const H=S.H,W=S.W,xs=o.map(p=>p[0]),l=Math.min(...xs),r=Math.max(...xs),out=new Float32Array(48);let j=0;
+  for(const v of [.08,.17,.26,.35,.44,.53,.62,.71])for(const x of [l/2-8,(r+W)/2+8])S.patch(Math.max(12,Math.min(W-12,x)),v*H,.028*H,out,3*j++);return Array.from(out,q=>+q.toFixed(2))};
  const frame=async()=>{
   cx.putImageData(new ImageData(buf,640,480),0,0);
   if(!box){const r=fl.detect(c).faceLandmarks[0];if(!r){i++;if(i>150){out.push({name,err:'yüz yok'});return false}return true}
@@ -38,7 +40,7 @@ for(const name of names){try{
   const t=100+i/fps,a=performance.now();
   X('onFrame')(t*1000,{captureTime:t*1000,mediaTime:t});ms+=performance.now()-a;
   if(i&&Math.floor(i/fps)!==Math.floor((i-1)/fps)){const run=X('run');seen.push([document.getElementById('bpm').textContent,run.est?+(run.est.bpm||run.stable.bpm||0).toFixed(1):0,run.est?+(run.est.quality??run.stable.quality).toFixed(2):0,start+i,document.getElementById('status').textContent.slice(0,40)])}
-  {const z=X('run').samples.at(-1);if(z)rec.push([+z.t.toFixed(4),z.ok!==false?1:0,z.m.map(q=>+q.toFixed(3)),Array.from(z.c,q=>+q.toFixed(2))])}
+  {const z=X('run').samples.at(-1);if(z)rec.push([+z.t.toFixed(4),z.ok!==false?1:0,z.m.map(q=>+q.toFixed(3)),Array.from(z.c,q=>+q.toFixed(2)),bg()])}
   i++;return true};
  let go=true;
  while(go){const {done,value}=await rd.read();if(done)break;let o=0;while(o<value.length&&go){const m=Math.min(size-at,value.length-o);buf.set(value.subarray(o,o+m),at);at+=m;o+=m;if(at===size){at=0;go=await frame()}}}
