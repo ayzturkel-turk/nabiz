@@ -1,4 +1,5 @@
-// Gerçeğe yakın sahte kamera: elde titreyen telefon, saç/sakal, göz kırpma, otomatik pozlama,
+// Çizim yüz ve parmakla sahte kamera (yüz modeli çizimi değil gerçek yüzü arar; burada yalnızca
+// parmak modu ve model yüklenemezse devreye giren yedek yüz yöntemi sınanır): elde titreyen telefon, saç/sakal, göz kırpma, otomatik pozlama,
 // sensör gürültüsü, soluğa bağlı nabız oynaması. Uygulamanın kendisini (app.js) kare kare sürer.
 'use strict';
 function rng(seed) {
@@ -130,6 +131,7 @@ function drive(opt, seconds = 40) {
   setMode(opt.kind === 'finger' ? 'finger' : 'face');
   run = newRun(null, true);
   layout();
+  run.sampler = new Sampler(work.width, work.height, mode, null); // yedek yöntem
   const sim = makeSim(work.width, work.height, opt);
   Object.defineProperty(video, 'videoWidth', { value: 480, configurable: true });
   Object.defineProperty(video, 'videoHeight', { value: 640, configurable: true });
@@ -145,7 +147,7 @@ function drive(opt, seconds = 40) {
     cost += performance.now() - a;
     if (i % sim.opt.fps === sim.opt.fps - 1) {
       const text = $('bpm').textContent;
-      seen.push({ v: text === '--' ? null : +text, msg: $('status').textContent, q: run.est ? run.est.quality : null, raw: run.est ? run.est.bpm : null });
+      seen.push({ v: text === '--' ? null : +text, msg: $('status').textContent, q: run.est ? run.est.quality ?? run.stable.quality : null, raw: run.est ? run.est.bpm ?? run.stable.bpm : null });
     }
   }
   run = null;

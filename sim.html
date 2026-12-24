@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="tr"><meta charset="utf-8"><title>Nabız simülasyonu</title>
-<!-- Uygulamayı gerçekçi sahte görüntülerle uçtan uca dener. Yerel sunucudan aç; yaklaşık 1-2 dakika sürer. -->
+<!-- Parmak modunu ve yedek yüz yöntemini sahte görüntülerle uçtan uca dener. Yerel sunucudan aç; yaklaşık 1-2 dakika sürer. -->
 <body><script type="module">
 const page = new DOMParser().parseFromString(await (await fetch('index.html')).text(), 'text/html');
 document.head.append(...page.querySelectorAll('style'));

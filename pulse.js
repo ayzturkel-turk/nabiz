@@ -1,6 +1,9 @@
 // Nabız çekirdeği: yüzün/parmağın bölgelerinden gelen R,G,B serilerinden nabız çıkarır.
-// Yüz modu:    POS (Wang ve ark., 2017, "Algorithmic Principles of Remote PPG"), bölge bölge;
-//              hareketle açıklanabilen kısım çıkarılır, gürültülü bölgeler az sayılır.
+// Yüz modu:    yeşil kanal, bölge bölge; hareketle açıklanabilen kısım çıkarılır, gürültülü bölgeler
+//              az sayılır, kanıt zamanla biriktirilir (Follower). Yöntem ve ayarlar, nabzı tıbbi cihazla
+//              ölçülmüş 16 gerçek kişinin videosunda seçildi (MCD-rPPG veri kümesi, CC BY 4.0).
+//              Kamera görüntüsü kırmızı ve maviyi kaba sakladığı için renk karışımları (POS, CHROM)
+//              aynı kişilerde belirgin biçimde daha kötüydü.
 // Parmak modu: flaşla aydınlanan parmaktan dönen ışığın parlaklık değişimi.
 (function () {
   'use strict';
@@ -14,6 +17,10 @@
   // Kabul eşiği: az veride rastgele tepeler daha sık çıkar, o yüzden eşik yüksek başlar.
   // Değerler 400 yapay parmak oturumunda seçildi: nabız yokken sayı çıkma oranı yaklaşık %1.
   const minQuality = (seconds) => 0.55 + 0.1 * Math.max(0, 15 - seconds) / 7;
+  const LOOK_S = 10;        // yüz: her saniye son kaç sn'ye bakılır
+  const EVIDENCE = 0.3;     // yüz: ardışık pencereler ve gürültü benzediği için kanıt tam sayılmaz
+  const SURE = 0.8;         // yüz: üst üste 3 sn bu olasılığın üstündeyse sayı gösterilir
+  const LIGHT = 0.4;        // yüz: arka plan ışığı %0,4'ten az oynuyorsa ışık sabit sayılır
   const NEED = 3;           // son 5 tahminden kaçı uyuşmalı
   const HOLD_S = 6;         // kabul edilen sayı bozulmada kaç sn ekranda kalır
 
@@ -27,7 +34,7 @@
     const t0 = samples[0].t, width = samples[0].c.length;
     const n = Math.floor((samples[samples.length - 1].t - t0) * FS) + 1;
     const ch = Array.from({ length: width }, () => new Float64Array(n));
-    const move = [new Float64Array(n), new Float64Array(n), new Float64Array(n)];
+    const move = (samples[0].m || []).map(() => new Float64Array(n));
     const ok = new Uint8Array(n);
     let j = 0;
     for (let i = 0; i < n; i++) {
@@ -37,7 +44,7 @@
       const k = Math.min(1, Math.max(0, (t - p.t) / (q.t - p.t || 1)));
       ok[i] = p.ok !== false && q.ok !== false && q.t - p.t < 0.3 ? 1 : 0;
       for (let c = 0; c < width; c++) ch[c][i] = p.c[c] + (q.c[c] - p.c[c]) * k;
-      if (p.m) for (let c = 0; c < 3; c++) move[c][i] = p.m[c] + (q.m[c] - p.m[c]) * k;
+      for (let c = 0; c < move.length; c++) move[c][i] = p.m[c] + (q.m[c] - p.m[c]) * k;
     }
     return { ch, move, ok, n };
   }
@@ -64,34 +71,28 @@
 
   function motionBasis(move, s, L) {
     const basis = [];
-    for (const m of move) {
-      const b = m.slice(s, s + L);
-      center(b);
+    move.forEach((m, k) => {
+      const b = m.slice(s, s + L), spread = Math.sqrt(center(b));
+      if (k === 3 && spread < LIGHT) return; // ışık sabit: çıkaracak bir şey yok, nabza dokunma
       remove(b, basis);
       let e = 0;
       for (let i = 0; i < L; i++) e += b[i] * b[i];
-      if (e < 1e-6 * L) continue;
+      if (e < 1e-6 * L) return;
       for (let i = 0; i < L; i++) b[i] /= Math.sqrt(e);
       basis.push(b);
-    }
+    });
     return basis;
   }
 
-  // Yüz: bir bölgenin bu penceredeki kan hacmi sinyali (POS). Cilt değilse null.
-  function facePiece(ch, s, L, patch, all) {
-    const r = ch[patch * 3], g = ch[patch * 3 + 1], b = ch[patch * 3 + 2];
-    let mr = 0, mg = 0, mb = 0;
-    for (let i = s; i < s + L; i++) { mr += r[i]; mg += g[i]; mb += b[i]; }
-    mr /= L; mg /= L; mb /= L;
-    if (Math.min(mr, mg, mb) < 4 || (!all && !isSkin(mr, mg, mb))) return null;
-    const x = new Float64Array(L), y = new Float64Array(L);
-    for (let i = 0; i < L; i++) {
-      const R = r[s + i] / mr, G = g[s + i] / mg, B = b[s + i] / mb;
-      x[i] = G - B;
-      y[i] = G + B - 2 * R;
-    }
-    const vx = center(x), vy = center(y), alpha = vy > 0 ? Math.sqrt(vx / vy) : 0;
-    for (let i = 0; i < L; i++) x[i] += alpha * y[i];
+  // Yüz: bir bölgenin bu penceredeki yeşil değişimi (ortalamasına oranla)
+  function facePiece(ch, s, L, patch) {
+    const g = ch[patch * 3 + 1], x = new Float64Array(L);
+    let m = 0;
+    for (let i = 0; i < L; i++) m += g[s + i];
+    m /= L;
+    if (m < 4) return null;
+    for (let i = 0; i < L; i++) x[i] = 1 - g[s + i] / m;
+    center(x);
     return x;
   }
 
@@ -218,8 +219,68 @@
     return { bpm, quality: near / total, sig };
   }
 
-  // samples: [{t (sn), c: [r,g,b, r,g,b, …] bölge bölge, m: [dx,dy,ölçek] (yüz), ok}], mode: 'face' | 'finger'
-  // → {bpm, quality 0..1, clean (eşiği geçti mi), wave (FS hızında), t0} | null (yeterli temiz veri yok)
+  // 1,5 sn'lik hareketli ortalamayı çıkar
+  function detrend(x) {
+    const n = x.length, half = 22, sum = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) sum[i + 1] = sum[i] + x[i];
+    return x.map((v, i) => {
+      const a = Math.max(0, i - half), b = Math.min(n, i + half + 1);
+      return v - (sum[b] - sum[a]) / (b - a);
+    });
+  }
+
+  // Son 10 sn'de her nabız adayı için kanıt: o hızda bir dalga, sinyalin ne kadarını açıklıyor?
+  function likelihood(sig) {
+    const x = sig.slice(-LOOK_S * FS), T = x.length / FS;
+    // Yavaş dalgalanmalar düşük nabız gibi görünür; frekansla çarpmak onları bastırır. Üs 0,75: 1 gerçek
+    // yavaş nabızları da eziyordu, 0,5 nabızsız görüntüde daha sık sayı uyduruyordu (araclar/README.md).
+    const power = spectrum(x).map((p, k) => p * (MIN_BPM + k * STEP_BPM) ** 0.75), total = power.reduce((a, b) => a + b, 0) * STEP_BPM;
+    if (!(total > 0)) return power.fill(0);
+    const share = power.map((p) => p * 1.5 * (60 / T) / total);
+    return share.map((s, k) => {
+      const twice = 2 * (MIN_BPM + k * STEP_BPM) - MIN_BPM;
+      const r = Math.min(0.97, s + 0.5 * (share[twice / STEP_BPM] || 0)); // ikinci dalgası da varsa daha inandırıcı
+      return -EVIDENCE * 2.3 * T * Math.log(1 - r);
+    });
+  }
+
+  // Yüz modunun nabız takibi. Nabız bir anda zıplamaz: her saniyenin kanıtı öncekilerin üstüne eklenir.
+  // quality = "nabız, gösterilen sayının ±5'inde" olasılığı. Saniyede bir çağrılır.
+  class Follower {
+    constructor() { this.p = null; this.sure = 0; this.bpm = null; this.quality = 0; this.held = false; }
+    update(est) {
+      if (!est) return null;
+      const n = est.likelihood.length, first = !this.p;
+      const before = first
+        ? Float64Array.from({ length: n }, (_, k) => Math.exp(-0.5 * ((MIN_BPM + k * STEP_BPM - 80) / 30) ** 2))
+        : this.p;
+      const top = est.likelihood.reduce((a, b) => Math.max(a, b)), w = first ? 1 : 1 / LOOK_S;
+      let sum = 0;
+      this.p = est.likelihood.map((l, k) => {
+        let v = 0; // saniyede ~1 atım değişebilir; çok küçük ihtimalle bambaşka bir yere geçer
+        for (let d = -8; d <= 8; d++) if (k + d >= 0 && k + d < n) v += before[k + d] * Math.exp(-0.5 * (d * STEP_BPM) ** 2) / 5.013;
+        return (v * (1 - 1e-4) + 1e-4 / n) * Math.exp(w * (l - top));
+      });
+      for (const v of this.p) sum += v;
+      this.p = this.p.map((v) => v / sum);
+      let best = 0, bpm = 0;
+      for (let k = 0; k < n; k++) {
+        let mass = 0, mean = 0;
+        for (let j = Math.max(0, k - 10); j <= Math.min(n - 1, k + 10); j++) { mass += this.p[j]; mean += this.p[j] * (MIN_BPM + j * STEP_BPM); }
+        if (mass > best) { best = mass; bpm = mean / mass; }
+      }
+      this.quality = best;
+      this.sure = best >= SURE ? this.sure + 1 : 0;
+      if (this.sure >= 3 || (this.bpm !== null && best >= SURE - 0.25)) this.bpm = bpm;
+      else this.bpm = null;
+      this.held = this.bpm !== null && !this.sure;
+      return this.bpm;
+    }
+  }
+
+  // samples: [{t (sn), c: [r,g,b, r,g,b, …] bölge bölge, m: [konum x, y, boy, arka plan ışığı] (yüz), ok}], mode: 'face' | 'finger'
+  // yüz    → {likelihood, wave (FS hızında), t0}; sayıyı Follower çıkarır
+  // parmak → {bpm, quality 0..1, clean (eşiği geçti mi), wave (FS hızında), t0} | null (yeterli temiz veri yok)
   function analyze(samples, mode = 'face') {
     if (samples.length < 2) return null;
     const end = samples[samples.length - 1].t;
@@ -229,20 +290,15 @@
     const seconds = data.ok.reduce((a, b) => a + b, 0) / FS;
     if (seconds < MIN_S - 0.1) return null;
 
-    let best;
     if (mode === 'face') {
-      // Beyaz dengesi şaşmışsa hiçbir bölge "cilt" görünmeyebilir; o zaman hepsini kullan.
-      const last = recent[recent.length - 1].c;
-      let skin = 0;
-      for (let i = 0; i < last.length; i += 3) if (isSkin(last[i], last[i + 1], last[i + 2])) skin++;
-      const all = skin < Math.min(4, last.length / 3);
-      best = estimate(combine(data, PIECE.face, (ch, s, L, p) => facePiece(ch, s, L, p, all), true));
-    } else {
-      // Flaş altında kırmızı kanal doyabilir; hangi renk daha temizse onu kullan.
-      for (const color of [0, 1, 2]) {
-        const e = estimate(combine(data, PIECE.finger, (ch, s, L, p) => fingerPiece(ch, s, L, p, color), false), true);
-        if (!best || e.quality > best.quality) best = e;
-      }
+      const sig = detrend(combine(data, PIECE.face, facePiece, true));
+      return { likelihood: likelihood(sig), wave: bandpass(sig), t0: recent[0].t };
+    }
+    let best;
+    // Flaş altında kırmızı kanal doyabilir; hangi renk daha temizse onu kullan.
+    for (const color of [0, 1, 2]) {
+      const e = estimate(combine(data, PIECE.finger, (ch, s, L, p) => fingerPiece(ch, s, L, p, color), false), true);
+      if (!best || e.quality > best.quality) best = e;
     }
     return { bpm: best.bpm, quality: best.quality, clean: best.quality >= minQuality(seconds), wave: bandpass(best.sig), t0: recent[0].t };
   }
@@ -267,5 +323,5 @@
     get held() { return this.age > 0; }
   }
 
-  window.Pulse = { FS, WINDOW_S, MIN_S, analyze, isSkin, Stabilizer };
+  window.Pulse = { FS, WINDOW_S, MIN_S, analyze, isSkin, Stabilizer, Follower };
 })();
