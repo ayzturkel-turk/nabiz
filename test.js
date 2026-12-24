@@ -32,7 +32,7 @@ function face({ bpm, seconds = 40, amp = 0.004, noise = 0.0008, light = 0.02, wa
     const l = 1 + light * Math.sin(2 * Math.PI * 0.15 * t) + light / 2 * Math.sin(2 * Math.PI * 1.7 * t);
     w = w.map((v) => v * 0.95 + gauss() * wander * 0.31);
     const ch = (base, k, j) => base * l * (1 + k * p + w[j] + noise * gauss());
-    out.push({ t, r: ch(170, 0.33, 0), g: ch(120, 0.77, 1), b: ch(100, 0.53, 2) });
+    out.push({ t, c: [ch(170, 0.33, 0), ch(120, 0.77, 1), ch(100, 0.53, 2)] });
   }
   return out;
 }
@@ -47,7 +47,7 @@ function finger({ bpm, amp = 0.015, harmonic = 0.4, seed = 1, red = 210 }) {
     drift = drift * 0.98 + (rand() - 0.5) * 0.004;
     const k = 1 - amp * (Math.sin(ph) + harmonic * Math.sin(2 * ph + 1)) + drift + 0.05 * Math.sin(0.5 * t);
     const n = () => (rand() - 0.5) * 0.1;
-    return { t, r: Math.min(255, red * k + n()), g: 28 * k + n(), b: 15 * k + n() };
+    return { t, c: [Math.min(255, red * k + n()), 28 * k + n(), 15 * k + n()] };
   });
 }
 
@@ -93,7 +93,22 @@ test('süre yetersizken null döner', () => {
   assert(analyze(face({ bpm: 70, seconds: 5 })) === null);
   assert(analyze([]) === null);
 });
-test('hareket varken değer gösterilmez', () => {
+test('veri boşluğu ölçümü sıfırlamaz', () => {
+  const s = finger({ bpm: 80 });
+  for (const x of s) if (x.t % 9 > 8.4) { x.ok = false; x.c = [190, 170, 160]; }
+  expectBpm(session(s, 'finger'), 80);
+});
+test('kabul edilen sayı kısa bozulmada tutulur, uzayınca silinir', () => {
   const st = new Stabilizer();
-  for (let i = 0; i < 10; i++) assert(st.update({ bpm: 70, quality: 0.9 }, false) === null);
+  const good = { bpm: 70, clean: true }, bad = { bpm: 150, clean: false };
+  assert(st.update(good) === null && st.update(good) === null, 'iki tahmin yetmemeli');
+  assert(st.update(good) === 70 && !st.held);
+  for (let i = 0; i < 5; i++) assert(st.update(bad) === 70);
+  assert(st.held);
+  for (let i = 0; i < 6; i++) st.update(bad);
+  assert(st.update(bad) === null);
+});
+test('tutarsız tahminler kabul edilmez', () => {
+  const st = new Stabilizer();
+  for (const bpm of [60, 90, 120, 75, 150, 55]) assert(st.update({ bpm, clean: true }) === null);
 });

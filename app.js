@@ -1,14 +1,13 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), video = $('video'), overlay = $('overlay'), wave = $('wave');
-const { MIN_S, MIN_QUALITY, FS, analyze, Stabilizer } = Pulse;
+const { MIN_S, FS, analyze, Stabilizer } = Pulse;
+const NOTE = $('note').textContent;
 
 const HINT = {
   face: 'Yüzüne ışık gelsin, telefonu bir yere daya ve yüzünü ovale yerleştir.',
   finger: 'Parmak ucunla arka kamerayı ve yanındaki flaşı birlikte, bastırmadan kapat.',
 };
-const BLOCK = 12;        // px: renk ortalaması alınan karelerin kenarı
-const MOVING = 0.05;     // bloklar arası parlaklık değişimi bunu aşarsa "kıpırdıyor"
 const SWEEP_S = 6;       // dalga grafiğinde görünen süre
 const LAG_S = 1;         // dalganın son kısmı henüz oturmadığı için gecikmeli çizilir
 
@@ -72,8 +71,7 @@ async function start() {
   if (mode === 'finger' && hasTorch(stream)) {
     try { await track.applyConstraints({ advanced: [{ torch: true }] }); torch = true; } catch { /* flaşsız devam */ }
   }
-  run = { stream, torch, last: null, lock: null, scale: 0 };
-  resetSignal();
+  run = newRun(stream, torch);
   layout();
   track.addEventListener('ended', () => { if (run?.stream === stream) stop('Kamera bağlantısı kesildi.'); });
   navigator.wakeLock?.request('screen').then((l) => { if (run?.stream === stream) run.lock = l; else l.release(); }).catch(() => {});
@@ -93,37 +91,29 @@ function stop(message) {
   stage.classList.remove('live');
   for (const c of [overlay, wave]) c.getContext('2d').clearRect(0, 0, c.width, c.height);
   showBpm(last);
+  $('note').textContent = NOTE;
   $('detail').textContent = last ? 'Son ölçüm' : 'Ölçüm tamamlanmadı';
   $('status').textContent = message || HINT[mode];
   setBusy(false);
 }
 
-function resetSignal() {
-  Object.assign(run, {
+function newRun(stream, torch) {
+  return {
+    stream, torch, last: null, lock: null, scale: 0, seenAt: 0,
     samples: [], stable: new Stabilizer(), est: null, shown: null, ticks: 0, lastTick: 0,
-    present: false, moving: false, presence: 0, lum: 0, motion: 0, before: null, frames: 0,
-  });
+    lum: 0, share: 0, speed: 0, ok: true,
+  };
 }
 
 // ---------- ölçüm ----------
 
-// Sahnedeki oval ve içindeki örnekleme blokları (çalışma tuvali piksellerinde)
 function layout() {
   const w = stage.clientWidth, h = stage.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
   overlay.width = w * dpr; overlay.height = h * dpr;
   wave.width = wave.clientWidth * dpr; wave.height = wave.clientHeight * dpr;
   work.height = 420; work.width = Math.round(420 * w / h);
-  const ry = Math.min(0.42 * work.height, 0.42 * work.width * 1.33);
-  const oval = run.oval = mode === 'face'
-    ? { x: work.width / 2, y: work.height / 2, rx: ry * 0.75, ry }
-    : { x: work.width / 2, y: work.height / 2, rx: work.height * 0.36, ry: work.height * 0.36 };
-  run.blocks = [];
-  for (let y = 0; y + BLOCK <= work.height; y += BLOCK) {
-    for (let x = 0; x + BLOCK <= work.width; x += BLOCK) {
-      const dx = (x + BLOCK / 2 - oval.x) / oval.rx, dy = (y + BLOCK / 2 - oval.y) / oval.ry;
-      if (dx * dx + dy * dy < 0.8) run.blocks.push({ x, y, w: null, r: 0, g: 0, b: 0, lum: 0, ref: 0 });
-    }
-  }
+  run.sampler = new Sampler(work.width, work.height, mode);
+  run.samples = [];
 }
 
 function onFrame(now, meta) {
@@ -131,8 +121,8 @@ function onFrame(now, meta) {
   video.requestVideoFrameCallback(onFrame);
   const t = (meta.captureTime ?? now) / 1000;
   const s = run.samples, prev = s.length ? s[s.length - 1].t : null;
-  if (prev !== null && t <= prev) return;
-  if (prev !== null && t - prev > 0.5) resetSignal(); // kamera durakladı: eski veriyle birleştirme
+  if (prev !== null && t <= prev && prev - t < 1) return;
+  if (prev !== null && t < prev) s.length = 0; // kamera saati geri sardı
 
   // Videonun ekranda görünen (ortadan kırpılmış) kısmını al
   const vw = video.videoWidth, vh = video.videoHeight;
@@ -140,95 +130,25 @@ function onFrame(now, meta) {
   const k = Math.max(work.width / vw, work.height / vh);
   const cw = work.width / k, ch = work.height / k;
   wctx.drawImage(video, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, work.width, work.height);
-  measureBlocks(wctx.getImageData(0, 0, work.width, work.height).data);
-  const color = mode === 'face' ? faceColor() : fingerColor();
-  updatePresence();
-  if (!run.present || !color) return render(t);
+  const got = run.sampler.read(wctx.getImageData(0, 0, work.width, work.height).data);
 
-  run.samples.push({ t, ...color });
+  s.push({ t, c: got.c, m: got.m, ok: got.ok });
+  while (s[0].t < t - 20) s.shift();
   run.seenAt = performance.now();
-  while (run.samples[0].t < t - 20) run.samples.shift();
-  trackMotion();
+  run.ok = got.ok;
+  run.lum += 0.1 * (got.lum - run.lum);
+  run.share += 0.1 * (got.share - run.share);
+  run.speed += 0.05 * (run.sampler.speed - run.speed);
 
-  if (t - run.lastTick >= 0.25) {
+  if (t - run.lastTick >= 0.5 || t < run.lastTick) {
     run.lastTick = t;
-    run.est = analyze(run.samples, mode);
-    if (++run.ticks % 4 === 0) {
-      run.shown = run.est ? run.stable.update(run.est, run.motion < MOVING) : null;
+    run.est = analyze(s, mode);
+    if (++run.ticks % 2 === 0) {
+      run.shown = run.stable.update(run.est);
       if (run.shown) run.last = run.shown;
-      run.moving = run.motion >= MOVING;
-      run.motion = 0;
     }
-    render(t);
+    render();
   }
-}
-
-function measureBlocks(px) {
-  const W = work.width, n = BLOCK * BLOCK;
-  let lum = 0;
-  for (const b of run.blocks) {
-    let R = 0, G = 0, B = 0;
-    for (let y = b.y; y < b.y + BLOCK; y++) {
-      for (let i = (y * W + b.x) * 4, end = i + BLOCK * 4; i < end; i += 4) { R += px[i]; G += px[i + 1]; B += px[i + 2]; }
-    }
-    b.r = R / n; b.g = G / n; b.b = B / n;
-    b.lum = (b.r + b.g + b.b) / 3;
-    lum += b.lum;
-  }
-  run.lum = lum / run.blocks.length;
-}
-
-// Göz, saç, sakal ve arka plan bloklarını yavaşça güncellenen ağırlıkla dışarıda bırak.
-// (Ağırlık hızlı değişseydi kendisi sahte bir titreşim üretirdi.)
-function faceColor() {
-  const skin = run.blocks.filter((b) => b.r > b.g * 1.02 && b.r > b.b * 0.95 && b.lum > 30 && Math.max(b.r, b.g, b.b) < 250);
-  run.seen = skin.length / run.blocks.length;
-  if (!skin.length) return null;
-  const mid = (f) => skin.map(f).sort((a, b) => a - b)[skin.length >> 1];
-  const cr = mid((b) => b.r / b.lum), cg = mid((b) => b.g / b.lum);
-  for (const b of run.blocks) b.target = 0;
-  for (const b of skin) b.target = Math.exp(-((b.r / b.lum - cr) ** 2 + (b.g / b.lum - cg) ** 2) / 0.01);
-  let R = 0, G = 0, B = 0, sum = 0;
-  for (const b of run.blocks) {
-    b.w = b.w === null ? b.target : b.w + 0.03 * (b.target - b.w);
-    R += b.w * b.r; G += b.w * b.g; B += b.w * b.b; sum += b.w;
-  }
-  return sum > 0 ? { r: R / sum, g: G / sum, b: B / sum } : null;
-}
-
-function fingerColor() {
-  const n = run.blocks.length;
-  const c = { r: 0, g: 0, b: 0 };
-  for (const b of run.blocks) { c.r += b.r / n; c.g += b.g / n; c.b += b.b / n; }
-  run.seen = c.r > 50 && c.r > 1.6 * Math.max(c.g, c.b) ? 1 : 0;
-  return c;
-}
-
-function updatePresence() {
-  run.presence += 0.1 * (run.seen - run.presence);
-  const present = run.presence > (run.present ? 0.35 : 0.5);
-  if (present === run.present) return;
-  const { presence, lum, seen } = run;
-  resetSignal();
-  for (const b of run.blocks) b.w = null;
-  Object.assign(run, { present, presence, lum, seen });
-}
-
-// Yaklaşık 1/3 sn öncesine göre blokların (genel ışık değişiminden arındırılmış) farkı
-function trackMotion() {
-  if (mode !== 'face' || run.frames++ % 10) return;
-  if (run.before) {
-    const gain = run.lum / run.before;
-    let diff = 0, sum = 0;
-    for (const b of run.blocks) {
-      if (b.ref < 10) continue;
-      diff += b.w * Math.abs(b.lum / b.ref / gain - 1);
-      sum += b.w;
-    }
-    if (sum) run.motion = Math.max(run.motion, diff / sum);
-  }
-  run.before = run.lum;
-  for (const b of run.blocks) b.ref = b.lum;
 }
 
 // ---------- ekran ----------
@@ -246,25 +166,30 @@ function showBpm(v) {
 
 function setText(el, text) { if (el.textContent !== text) el.textContent = text; } // ekran okuyucuyu boşuna konuşturma
 
-function render(t) {
-  const span = run.samples.length ? t - run.samples[0].t : 0;
+function render() {
+  const s = run.samples, e = run.est;
+  const clean = s.reduce((n, x, i) => n + (i && x.ok ? Math.min(0.3, x.t - s[i - 1].t) : 0), 0);
+  const dark = mode === 'face' && run.lum < 45;
   let msg;
-  if (!run.present) {
-    msg = mode === 'finger'
-      ? HINT.finger + (run.torch ? '' : ' Bu tarayıcı flaşı açamadı, parmağını parlak bir ışığa tut.')
-      : run.lum < 45 ? 'Çok karanlık. Yüzüne ışık gelecek bir yere geç.' : 'Yüzünü ovalin içine getir.';
-  } else if (mode === 'face' && run.lum < 45) msg = 'Çok karanlık. Yüzüne ışık gelecek bir yere geç.';
-  else if (run.moving) msg = 'Kıpırdamadan dur, konuşma.';
-  else if (!run.est) msg = `Ölçülüyor, ilk sonuç için ${Math.ceil(MIN_S - span) + 3} sn. Kıpırdama.`;
-  else if (run.shown) msg = 'Sinyal temiz. Ölçüm sürüyor, istediğinde bitir.';
-  else if (run.est.quality >= MIN_QUALITY) msg = 'Sinyal bulundu, doğrulanıyor…';
-  else msg = mode === 'face'
-    ? 'Sinyal zayıf. Yüzünü pencereye ya da lambaya dön, telefonu sabitle.'
-    : 'Sinyal zayıf. Parmağını biraz daha hafif bastır ve oynatma.';
+  if (run.shown && !run.stable.held) msg = 'Sinyal temiz. İstediğinde bitir.';
+  else if (run.shown) msg = 'Kısa bir bozulma oldu, ölçüm sürüyor.';
+  else if (mode === 'finger' && !run.ok) {
+    msg = HINT.finger + (run.torch ? ' Görüntü tamamen kırmızı olmalı.' : ' Bu tarayıcı flaşı açamadı, parmağını parlak bir ışığa tut.');
+  } else if (dark) msg = 'Çok karanlık. Yüzüne ışık gelecek bir yere geç.';
+  else if (mode === 'face' && run.share < 0.3) msg = 'Yüzünü ovalin içine getir.';
+  else if (!e) msg = `Ölçülüyor, ilk sonuç için ${Math.max(1, Math.ceil(MIN_S - clean) + 3)} sn.`;
+  else if (e.clean) msg = 'Sinyal bulundu, doğrulanıyor…';
+  else if (mode === 'finger') msg = 'Sinyal zayıf. Parmağını biraz daha hafif bastır.';
+  else if (run.speed > 1) msg = 'Çok hareket var. Telefonu bir yere dayarsan daha çabuk bulur.';
+  else msg = 'Sinyal zayıf. Yüzünü pencereye ya da lambaya dön.';
   setText($('status'), msg);
   showBpm(run.shown);
-  setText($('detail'), run.shown ? (run.est?.quality > 0.7 ? 'Güven: yüksek' : 'Güven: orta')
+  setText($('detail'), run.shown ? (e && e.quality > 0.75 ? 'Güven: yüksek' : 'Güven: orta')
     : run.last ? `Son ölçüm ${Math.round(run.last)}` : 'Ölçülüyor');
+  const fps = s.length > 1 ? (s.length - 1) / (s[s.length - 1].t - s[0].t) : 0;
+  $('note').textContent = `Tanı: ${mode === 'face' ? 'yüz' : 'parmak'}, ${fps.toFixed(0)} kare/sn, ışık ${run.lum.toFixed(0)}, `
+    + `kapsama %${(run.share * 100).toFixed(0)}, hareket ${run.speed.toFixed(1)}, sinyal %${e ? (e.quality * 100).toFixed(0) : '-'}`
+    + `, flaş ${run.torch ? 'açık' : 'yok'}, ${video.videoWidth}×${video.videoHeight}`;
 }
 
 // Ölçülen dalganın t anındaki değeri, yaklaşık -1..1
@@ -288,7 +213,7 @@ function draw() {
   const clean = !!run.shown;
 
   // Oval: dışı karartılır, çevresi ilk ölçüm boyunca dolar, içi nabızla kızarır.
-  const c = overlay.getContext('2d'), z = overlay.height / work.height, o = run.oval;
+  const c = overlay.getContext('2d'), z = overlay.height / work.height, o = run.sampler.oval;
   c.clearRect(0, 0, overlay.width, overlay.height);
   const path = (to = 2 * Math.PI) => { c.beginPath(); c.ellipse(o.x * z, o.y * z, o.rx * z, o.ry * z, 0, -Math.PI / 2, -Math.PI / 2 + to); };
   if (mode === 'face') {
@@ -305,7 +230,7 @@ function draw() {
   c.lineWidth = 5 * z * work.height / stage.clientHeight * 0.8;
   c.strokeStyle = '#ffffff66';
   path(); c.stroke();
-  const progress = run.present && s.length ? Math.min(1, (s[s.length - 1].t - s[0].t) / (MIN_S + 3)) : 0;
+  const progress = s.length ? Math.min(1, (s[s.length - 1].t - s[0].t) / (MIN_S + 3)) : 0;
   if (progress) { c.strokeStyle = '#fff'; path(2 * Math.PI * progress); c.stroke(); }
 
   const g = wave.getContext('2d'), W = wave.width, H = wave.height;
@@ -332,6 +257,6 @@ function setMode(m) {
 $('tabFace').onclick = () => setMode('face');
 $('tabFinger').onclick = () => setMode('finger');
 $('go').onclick = () => (run ? stop() : start());
-addEventListener('resize', () => { if (run) { layout(); resetSignal(); } });
+addEventListener('resize', () => { if (run) layout(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && run) stop('Sayfadan çıkınca ölçüm durdu.'); });
 setMode('face');

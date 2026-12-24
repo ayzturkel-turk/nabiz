@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="tr"><meta charset="utf-8"><title>Nabız simülasyonu</title>
+<!-- Uygulamayı gerçekçi sahte görüntülerle uçtan uca dener. Yerel sunucudan aç; yaklaşık 1-2 dakika sürer. -->
+<body><script type="module">
+const page = new DOMParser().parseFromString(await (await fetch('index.html')).text(), 'text/html');
+document.head.append(...page.querySelectorAll('style'));
+const files = [...page.querySelectorAll('script')].map((s) => s.getAttribute('src'));
+page.querySelectorAll('script').forEach((s) => s.remove());
+document.body.append(...page.body.childNodes);
+for (const src of [...files, 'sim.js']) {
+  await new Promise((ok) => { const s = document.createElement('script'); s.src = src; s.onload = ok; document.body.append(s); });
+}
+const pink = [250, 150, 125], dark = [215, 40, 20];
+const pre = document.createElement('pre');
+document.body.append(pre);
+for (const [name, opt] of Object.entries({
+  'yüz, elde': {}, 'yüz, titrek el': { hand: 'shaky' }, 'yüz, sakallı': { beard: true }, 'yüz, koyu ten': { tone: [110, 72, 55] },
+  'yüz, loş ışık': { light: 0.45, fps: 15, noise: 5 }, 'yüz, nabız YOK': { amp: 0 },
+  'parmak, pembe': { kind: 'finger', amp: 0.012, tone: pink }, 'parmak, kayan ve kalkan': { kind: 'finger', amp: 0.012, tone: dark, slips: true, lifts: true },
+  'parmak, nabız YOK': { kind: 'finger', amp: 0, tone: dark },
+})) {
+  await new Promise((r) => setTimeout(r, 50));
+  const r = drive({ bpm: 72, seed: 5, ...opt }, 35);
+  const good = opt.amp === 0 ? r.shown === 0 : r.shown > 5 && r.worst <= 5;
+  pre.textContent += `${good ? 'GEÇTİ' : 'KALDI'}  ${name}: ${r.shown} sn sayı gösterdi, ilk ${r.first || '-'} sn, en büyük hata ${r.worst ?? '-'}\n`;
+}
+pre.textContent += 'BİTTİ';
+</script></body></html>

@@ -1,71 +1,156 @@
-// Nabız çekirdeği: kameradan gelen ortalama R,G,B serisinden nabız çıkarır.
-// Yüz modu:    POS (Wang ve ark., 2017, "Algorithmic Principles of Remote PPG").
+// Nabız çekirdeği: yüzün/parmağın bölgelerinden gelen R,G,B serilerinden nabız çıkarır.
+// Yüz modu:    POS (Wang ve ark., 2017, "Algorithmic Principles of Remote PPG"), bölge bölge;
+//              hareketle açıklanabilen kısım çıkarılır, gürültülü bölgeler az sayılır.
 // Parmak modu: flaşla aydınlanan parmaktan dönen ışığın parlaklık değişimi.
 (function () {
   'use strict';
 
   const FS = 30;            // yeniden örnekleme hızı (Hz)
-  const WINDOW_S = 15;      // analiz penceresi (sn)
-  const MIN_S = 10;         // ilk tahmin için gereken süre (sn)
+  const WINDOW_S = 18;      // analiz penceresi (sn)
+  const MIN_S = 8;          // ilk tahmin için gereken temiz süre (sn)
   const MIN_BPM = 42;
   const MAX_BPM = 180;
   const STEP_BPM = 0.5;
-  const MIN_QUALITY = 0.55; // bunun altındaki tahminler gösterilmez
+  // Kabul eşiği: az veride rastgele tepeler daha sık çıkar, o yüzden eşik yüksek başlar.
+  // Değerler 400 yapay parmak oturumunda seçildi: nabız yokken sayı çıkma oranı yaklaşık %1.
+  const minQuality = (seconds) => 0.55 + 0.1 * Math.max(0, 15 - seconds) / 7;
+  const NEED = 3;           // son 5 tahminden kaçı uyuşmalı
+  const HOLD_S = 6;         // kabul edilen sayı bozulmada kaç sn ekranda kalır
 
-  // Kamera kareleri düzensiz aralıklarla gelir; sabit hıza çevir.
+  // Sinyal kısa pencerelerde ayrı ayrı temizlenir. Yüzde ışık çabuk değiştiği için pencere kısa;
+  // parmakta daha kısası yavaş nabzın ana dalgasını kırpıyor.
+  const PIECE = { face: Math.round(1.6 * FS), finger: Math.round(2 * FS) };
+  const HOP = 3;
+
+  // Kamera kareleri düzensiz aralıklarla gelir; sabit hıza çevir. ok: o anda gerçek veri var mı?
   function resample(samples) {
-    const t0 = samples[0].t;
+    const t0 = samples[0].t, width = samples[0].c.length;
     const n = Math.floor((samples[samples.length - 1].t - t0) * FS) + 1;
-    const r = new Float64Array(n), g = new Float64Array(n), b = new Float64Array(n);
+    const ch = Array.from({ length: width }, () => new Float64Array(n));
+    const move = [new Float64Array(n), new Float64Array(n), new Float64Array(n)];
+    const ok = new Uint8Array(n);
     let j = 0;
     for (let i = 0; i < n; i++) {
       const t = t0 + i / FS;
       while (j < samples.length - 2 && samples[j + 1].t < t) j++;
       const p = samples[j], q = samples[j + 1];
       const k = Math.min(1, Math.max(0, (t - p.t) / (q.t - p.t || 1)));
-      r[i] = p.r + (q.r - p.r) * k;
-      g[i] = p.g + (q.g - p.g) * k;
-      b[i] = p.b + (q.b - p.b) * k;
+      ok[i] = p.ok !== false && q.ok !== false && q.t - p.t < 0.3 ? 1 : 0;
+      for (let c = 0; c < width; c++) ch[c][i] = p.c[c] + (q.c[c] - p.c[c]) * k;
+      if (p.m) for (let c = 0; c < 3; c++) move[c][i] = p.m[c] + (q.m[c] - p.m[c]) * k;
     }
-    return { r, g, b, n };
+    return { ch, move, ok, n };
   }
 
-  // Yüz: ışık değişimini bastırıp kan hacmi sinyalini öne çıkaran izdüşüm.
-  function pos({ r, g, b, n }) {
-    const L = Math.round(1.6 * FS);
-    const out = new Float64Array(n);
+  function center(x) {
+    const L = x.length;
+    let m = 0;
+    for (let i = 0; i < L; i++) m += x[i];
+    m /= L;
+    let v = 0;
+    for (let i = 0; i < L; i++) { x[i] -= m; v += x[i] * x[i]; }
+    return v / L;
+  }
+
+  // x içinden taban vektörlerine (birim uzunlukta, birbirine dik) denk gelen kısmı çıkar
+  function remove(x, basis) {
+    const L = x.length;
+    for (const b of basis) {
+      let d = 0;
+      for (let i = 0; i < L; i++) d += x[i] * b[i];
+      for (let i = 0; i < L; i++) x[i] -= d * b[i];
+    }
+  }
+
+  function motionBasis(move, s, L) {
+    const basis = [];
+    for (const m of move) {
+      const b = m.slice(s, s + L);
+      center(b);
+      remove(b, basis);
+      let e = 0;
+      for (let i = 0; i < L; i++) e += b[i] * b[i];
+      if (e < 1e-6 * L) continue;
+      for (let i = 0; i < L; i++) b[i] /= Math.sqrt(e);
+      basis.push(b);
+    }
+    return basis;
+  }
+
+  // Yüz: bir bölgenin bu penceredeki kan hacmi sinyali (POS). Cilt değilse null.
+  function facePiece(ch, s, L, patch, all) {
+    const r = ch[patch * 3], g = ch[patch * 3 + 1], b = ch[patch * 3 + 2];
+    let mr = 0, mg = 0, mb = 0;
+    for (let i = s; i < s + L; i++) { mr += r[i]; mg += g[i]; mb += b[i]; }
+    mr /= L; mg /= L; mb /= L;
+    if (Math.min(mr, mg, mb) < 4 || (!all && !isSkin(mr, mg, mb))) return null;
     const x = new Float64Array(L), y = new Float64Array(L);
-    for (let s = 0; s + L <= n; s++) {
-      let mr = 0, mg = 0, mb = 0;
-      for (let i = s; i < s + L; i++) { mr += r[i]; mg += g[i]; mb += b[i]; }
-      mr /= L; mg /= L; mb /= L;
-      if (mr <= 0 || mg <= 0 || mb <= 0) continue;
-      let mx = 0, my = 0;
-      for (let i = 0; i < L; i++) {
-        const R = r[s + i] / mr, G = g[s + i] / mg, B = b[s + i] / mb;
-        x[i] = G - B;
-        y[i] = G + B - 2 * R;
-        mx += x[i]; my += y[i];
+    for (let i = 0; i < L; i++) {
+      const R = r[s + i] / mr, G = g[s + i] / mg, B = b[s + i] / mb;
+      x[i] = G - B;
+      y[i] = G + B - 2 * R;
+    }
+    const vx = center(x), vy = center(y), alpha = vy > 0 ? Math.sqrt(vx / vy) : 0;
+    for (let i = 0; i < L; i++) x[i] += alpha * y[i];
+    return x;
+  }
+
+  // Parmak: tek renk kanalının logaritması, doğrusal kayması çıkarılmış
+  const RAMP = (() => {
+    const b = Float64Array.from({ length: PIECE.finger }, (_, i) => i);
+    const v = center(b);
+    return b.map((x) => x / Math.sqrt(v * b.length));
+  })();
+  function fingerPiece(ch, s, L, patch, color) {
+    const c = ch[patch * 3 + color], x = new Float64Array(L);
+    for (let i = 0; i < L; i++) x[i] = -Math.log(Math.max(c[s + i], 0.5));
+    center(x);
+    remove(x, [RAMP]);
+    return x;
+  }
+
+  const isSkin = (r, g, b) => r > g * 1.03 && r > b && (r + g + b) / 3 > 20;
+  const median = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
+
+  // Kısa pencerelerde bölgeleri gürültülerine göre ağırlıklandırıp birleştir, sonra pencereleri ekle.
+  function combine({ ch, move, ok, n }, L, piece, useMotion) {
+    const patches = ch.length / 3, windows = [];
+    for (let s = 0; s + L <= n; s += HOP) {
+      let valid = true;
+      for (let i = s; i < s + L && valid; i++) valid = !!ok[i];
+      if (!valid) continue;
+      const basis = useMotion ? motionBasis(move, s, L) : [];
+      let parts = [];
+      for (let p = 0; p < patches; p++) {
+        const x = piece(ch, s, L, p);
+        if (!x) continue;
+        remove(x, basis);
+        let v = 0;
+        for (let i = 0; i < L; i++) v += x[i] * x[i];
+        parts.push({ x, v });
       }
-      mx /= L; my /= L;
-      let vx = 0, vy = 0;
-      for (let i = 0; i < L; i++) { vx += (x[i] - mx) ** 2; vy += (y[i] - my) ** 2; }
-      const alpha = vy > 0 ? Math.sqrt(vx / vy) : 0;
-      for (let i = 0; i < L; i++) out[s + i] += (x[i] - mx) + alpha * (y[i] - my);
+      if (!parts.length) continue;
+      const mid = median(parts.map((p) => p.v));
+      const sum = new Float64Array(L);
+      let W = 0, e = 0;
+      for (const { x, v } of parts) {
+        const w = 1 / (v + 0.2 * mid + 1e-15);
+        W += w;
+        for (let i = 0; i < L; i++) sum[i] += w * x[i];
+      }
+      for (let i = 0; i < L; i++) { sum[i] /= W; e += sum[i] * sum[i]; }
+      windows.push({ s, sum, e: e / L });
+    }
+    // Ani bozulma olan pencereler (parmak kayması, baş çevirme) sonucu tek başına belirlemesin.
+    const out = new Float64Array(n);
+    if (windows.length) {
+      const mid = median(windows.map((w) => w.e));
+      for (const { s, sum, e } of windows) {
+        const k = Math.min(1, mid / (e || 1));
+        for (let i = 0; i < L; i++) out[s + i] += k * sum[i];
+      }
     }
     return out;
-  }
-
-  // Parmak: tek kanalın logaritmasından yavaş değişimi (1,5 sn'lik ortalama) çıkar.
-  function absorption(ch) {
-    const n = ch.length, half = Math.round(0.75 * FS);
-    const log = Float64Array.from(ch, (v) => -Math.log(Math.max(v, 0.5)));
-    const sum = new Float64Array(n + 1);
-    for (let i = 0; i < n; i++) sum[i + 1] = sum[i] + log[i];
-    return log.map((v, i) => {
-      const a = Math.max(0, i - half), b = Math.min(n, i + half + 1);
-      return v - (sum[b] - sum[a]) / (b - a);
-    });
   }
 
   // 42-180 atım/dk aralığının güç spektrumu (Hann pencereli Goertzel).
@@ -98,21 +183,22 @@
   }
 
   // drifting: sinyalde yavaş kayma varsa (parmak basıncı) enerjisi frekansın karesiyle
-  // azalır ve bandın altında sahte tepe yapar; f² ile çarpmak bunu düzler.
+  // azalır ve bandın altında sahte tepe yapar; f³ ile çarpmak bunu bastırır.
   function estimate(sig, drifting = false) {
     const power = spectrum(sig);
     let peak = 0, total = 0;
     for (let k = 0; k < power.length; k++) {
-      if (drifting) power[k] *= ((MIN_BPM + k * STEP_BPM) / 100) ** 2;
+      if (drifting) power[k] *= ((MIN_BPM + k * STEP_BPM) / 100) ** 3;
       total += power[k];
       if (power[k] > power[peak]) peak = k;
     }
-    // f² harmonikleri de büyütür: yarı frekansta belirgin tepe varsa asıl nabız odur.
+    // f³ harmonikleri de büyütür: yarı frekansta belirgin tepe varsa asıl nabız odur.
     if (drifting) {
       const mid = Math.round(((MIN_BPM + peak * STEP_BPM) / 2 - MIN_BPM) / STEP_BPM);
-      let sub = Math.max(1, mid - 8);
-      for (let k = sub; k <= mid + 8; k++) if (power[k] > power[sub]) sub = k;
-      if (mid > 0 && power[sub] > 0.15 * power[peak]) peak = sub;
+      let sub = Math.max(1, mid - 5);
+      for (let k = sub; k <= mid + 5; k++) if (power[k] > power[sub]) sub = k;
+      const isPeak = power[sub] > power[sub - 1] && power[sub] > power[sub + 1];
+      if (mid > 0 && isPeak && power[sub] > 0.2 * power[peak]) peak = sub;
     }
     // Tepe bandın en ucundaysa bu nabız değil, bant dışından sızan yavaş harekettir.
     if (!(total > 1e-12) || peak === 0 || peak === power.length - 1) {
@@ -122,7 +208,8 @@
     const bpm = MIN_BPM + STEP_BPM * (peak + 0.5 * (a - c) / (a - 2 * power[peak] + c || 1));
 
     // Kalite: enerjinin ne kadarı tepede ve ilk harmoniğinde toplanmış?
-    const half = 1.5 * 60 * FS / sig.length;
+    // (Nabız solukla birkaç atım oynar, tepe o kadar genişler.)
+    const half = Math.max(6, 1.5 * 60 * FS / sig.length);
     let near = 0;
     for (let k = 0; k < power.length; k++) {
       const f = MIN_BPM + k * STEP_BPM;
@@ -131,39 +218,54 @@
     return { bpm, quality: near / total, sig };
   }
 
-  // samples: [{t (sn), r, g, b}], mode: 'face' | 'finger'
-  // → {bpm, quality 0..1, wave (FS hızında), t0} | null (süre yetersiz)
+  // samples: [{t (sn), c: [r,g,b, r,g,b, …] bölge bölge, m: [dx,dy,ölçek] (yüz), ok}], mode: 'face' | 'finger'
+  // → {bpm, quality 0..1, clean (eşiği geçti mi), wave (FS hızında), t0} | null (yeterli temiz veri yok)
   function analyze(samples, mode = 'face') {
     if (samples.length < 2) return null;
     const end = samples[samples.length - 1].t;
     const recent = samples.filter((s) => s.t >= end - WINDOW_S);
-    const t0 = recent[0].t;
-    if (end - t0 < MIN_S - 0.1) return null;
+    if (recent.length < 2) return null;
+    const data = resample(recent);
+    const seconds = data.ok.reduce((a, b) => a + b, 0) / FS;
+    if (seconds < MIN_S - 0.1) return null;
 
-    const rgb = resample(recent);
     let best;
     if (mode === 'face') {
-      best = estimate(pos(rgb));
+      // Beyaz dengesi şaşmışsa hiçbir bölge "cilt" görünmeyebilir; o zaman hepsini kullan.
+      const last = recent[recent.length - 1].c;
+      let skin = 0;
+      for (let i = 0; i < last.length; i += 3) if (isSkin(last[i], last[i + 1], last[i + 2])) skin++;
+      const all = skin < Math.min(4, last.length / 3);
+      best = estimate(combine(data, PIECE.face, (ch, s, L, p) => facePiece(ch, s, L, p, all), true));
     } else {
-      // Flaş altında kırmızı kanal doyabilir; hangi kanal daha temizse onu kullan.
-      const red = estimate(absorption(rgb.r), true), green = estimate(absorption(rgb.g), true);
-      best = red.quality >= green.quality ? red : green;
+      // Flaş altında kırmızı kanal doyabilir; hangi renk daha temizse onu kullan.
+      for (const color of [0, 1, 2]) {
+        const e = estimate(combine(data, PIECE.finger, (ch, s, L, p) => fingerPiece(ch, s, L, p, color), false), true);
+        if (!best || e.quality > best.quality) best = e;
+      }
     }
-    return { bpm: best.bpm, quality: best.quality, wave: bandpass(best.sig), t0 };
+    return { bpm: best.bpm, quality: best.quality, clean: best.quality >= minQuality(seconds), wave: bandpass(best.sig), t0: recent[0].t };
   }
 
-  // Gürültünün de her zaman bir tepesi vardır. Sayıyı ancak art arda gelen
-  // tahminler hem temiz hem birbiriyle tutarlıysa göster. Saniyede bir çağrılır.
+  // Gürültünün de her zaman bir tepesi vardır; sayı ancak art arda gelen tahminler temiz ve
+  // birbiriyle tutarlıysa kabul edilir. Kabul edilen sayı kısa bozulmalarda ekranda tutulur.
+  // Saniyede bir çağrılır.
   class Stabilizer {
-    constructor() { this.last = []; }
-    update(est, still = true) {
-      this.last.push(est && still && est.quality >= MIN_QUALITY ? est.bpm : null);
+    constructor() { this.last = []; this.bpm = null; this.age = 0; }
+    update(est) {
+      this.last.push(est && est.clean ? est.bpm : null);
       if (this.last.length > 5) this.last.shift();
-      const good = this.last.filter((v) => v !== null).sort((a, b) => a - b);
-      if (good.length < 4 || good[good.length - 1] - good[0] > 6) return null;
-      return (good[(good.length - 1) >> 1] + good[good.length >> 1]) / 2;
+      const good = this.last.filter((v) => v !== null);
+      const mid = good.length ? median(good) : 0;
+      const near = good.filter((v) => Math.abs(v - mid) <= 4);
+      if (near.length >= NEED) {
+        this.bpm = near.reduce((a, b) => a + b, 0) / near.length;
+        this.age = 0;
+      } else if (this.bpm !== null && ++this.age > HOLD_S) this.bpm = null;
+      return this.bpm;
     }
+    get held() { return this.age > 0; }
   }
 
-  window.Pulse = { FS, WINDOW_S, MIN_S, MIN_QUALITY, analyze, Stabilizer };
+  window.Pulse = { FS, WINDOW_S, MIN_S, analyze, isSkin, Stabilizer };
 })();
