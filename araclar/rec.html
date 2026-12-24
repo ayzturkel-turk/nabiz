@@ -1,0 +1,50 @@
+<!doctype html><meta charset="utf-8"><base href=""><body><script type="module">
+// real.html?app=old|new&k=0&n=5&sec=40&tag=...  — uygulamayı gerçek video kareleriyle sürer
+const q=new URLSearchParams(location.search),app=q.get('app'),sec=+(q.get('sec')||40),from=+(q.get('from')||20);
+const post=(n,d)=>fetch('/'+n,{method:'POST',body:typeof d==='string'?d:JSON.stringify(d)});
+const id=q.get('tag')+'_'+q.get('k');
+try{
+const page=new DOMParser().parseFromString(await(await fetch(`/${app}/index.html`)).text(),'text/html');
+document.head.append(...page.querySelectorAll('style'));
+const files=[...page.querySelectorAll('script')].map(s=>s.getAttribute('src'));page.querySelectorAll('script').forEach(s=>s.remove());
+document.querySelector('base').href=`/${app}/`;
+document.body.append(...page.body.childNodes);
+for(const s of files)await new Promise(ok=>{const e=document.createElement('script');e.src=s;e.onload=ok;document.body.append(e)});
+const X0=(s)=>(0,eval)(s);if(app==='new')await X0('faceReady');
+const {FaceLandmarker}=await import('/new/vendor/vision_bundle.mjs');
+const fl=await FaceLandmarker.createFromOptions({wasmLoaderPath:'/new/vendor/vision_wasm_internal.js',wasmBinaryPath:'/new/vendor/vision_wasm_internal.wasm'},{baseOptions:{modelAssetPath:'/new/vendor/face_landmarker.task',delegate:'CPU'},runningMode:'IMAGE',numFaces:1,minFaceDetectionConfidence:.3});
+const gt=await(await fetch('/gt.json')).json();const names=Object.keys(gt).filter((_,i)=>i%+q.get('n')===+q.get('k'));
+const X=(s)=>(0,eval)(s);
+const out=[];
+for(const name of names){try{
+ const fps=gt[name].fps,start=Math.round(from*fps),n=Math.round(sec*fps),size=640*480*4;
+ const c=new OffscreenCanvas(640,480),cx=c.getContext('2d',{willReadFrequently:true});
+ const res=await fetch(`/frames?name=${name}&start=${start}&n=${n}`),rd=res.body.getReader();
+ let buf=new Uint8ClampedArray(size),at=0,i=0,box=null;const seen=[],rec=[];let ms=0;
+ const work=X('work'),wctx=X('wctx'),video=X('video');
+ X('run=null');X("setMode('face')");X('run=newRun(null,false)');X('layout()');
+ Object.defineProperty(video,'videoWidth',{get:()=>box?box.w:640,configurable:true});Object.defineProperty(video,'videoHeight',{get:()=>box?box.h:480,configurable:true});
+ video.requestVideoFrameCallback=()=>0;
+ const orig=CanvasRenderingContext2D.prototype.drawImage;
+ const view=document.createElement('canvas');window.TEST_FRAME=view;const vx=view.getContext('2d',{willReadFrequently:true});
+ wctx.drawImage=(_,...a)=>orig.call(wctx,view,...a);
+ const frame=async()=>{
+  cx.putImageData(new ImageData(buf,640,480),0,0);
+  if(!box){const r=fl.detect(c).faceLandmarks[0];if(!r){i++;if(i>150){out.push({name,err:'yüz yok'});return false}return true}
+   const xs=r.map(p=>p.x*640),ys=r.map(p=>p.y*480),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+   // selfie gibi: yüz, dikey karenin ortasında ve yüksekliğinin ~%62'si
+   const h=(y1-y0)/.62,w=h*.75;box={w:360,h:480,sx:(x0+x1)/2-w/2,sy:(y0+y1)/2-h*.52,sw:w,sh:h};view.width=360;view.height=480;out.push({name,face:Math.round(y1-y0)+'px'})}
+  vx.fillStyle='#888';vx.fillRect(0,0,360,480);vx.drawImage(c,box.sx,box.sy,box.sw,box.sh,0,0,360,480);
+  const t=100+i/fps,a=performance.now();
+  X('onFrame')(t*1000,{captureTime:t*1000,mediaTime:t});ms+=performance.now()-a;
+  if(i&&Math.floor(i/fps)!==Math.floor((i-1)/fps)){const run=X('run');seen.push([document.getElementById('bpm').textContent,run.est?+(run.est.bpm||run.stable.bpm||0).toFixed(1):0,run.est?+(run.est.quality??run.stable.quality).toFixed(2):0,start+i,document.getElementById('status').textContent.slice(0,40)])}
+  {const z=X('run').samples.at(-1);if(z)rec.push([+z.t.toFixed(4),z.ok!==false?1:0,z.m.map(q=>+q.toFixed(3)),Array.from(z.c,q=>+q.toFixed(2))])}
+  i++;return true};
+ let go=true;
+ while(go){const {done,value}=await rd.read();if(done)break;let o=0;while(o<value.length&&go){const m=Math.min(size-at,value.length-o);buf.set(value.subarray(o,o+m),at);at+=m;o+=m;if(at===size){at=0;go=await frame()}}}
+ X('run=null');await post('rec_'+name+'.json',{name,fps,start,rec});if(window.DUMP)window.DUMP(name);
+ Object.assign(out.find(x=>x.name===name),{seen,ms:ms/i,model:!!(app==='new'&&X('faceModel'))});
+}catch(e){X('run=null');out.push({name,err:String(e.stack||e)})}}
+await post(id+'.json',out);
+}catch(e){await post(id+'.json',JSON.stringify([{name:'HATA',err:String(e.stack||e)}]))}
+</script></body>

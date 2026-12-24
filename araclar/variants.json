@@ -1,0 +1,11 @@
+{"0 şimdiki":[],
+"1 beyazlatmasız":[["spectrum(x).map((p, k) => p * (MIN_BPM + k * STEP_BPM)), total =","spectrum(x), total ="]],
+"2 ışık düzeltmesiz":[["k === 3 && spread < LIGHT","k === 3"]],
+"3 kanıt .4":[["EVIDENCE = 0.3","EVIDENCE = 0.4"]],
+"4 kanıt .5 eşik .9":[["EVIDENCE = 0.3","EVIDENCE = 0.5"],["SURE = 0.8;","SURE = 0.9;"]],
+"5 karekök beyazlatma .4":[["p * (MIN_BPM + k * STEP_BPM)","p * Math.sqrt(MIN_BPM + k * STEP_BPM)"],["EVIDENCE = 0.3","EVIDENCE = 0.4"]],
+"6 bakış 14 sn":[["LOOK_S = 10","LOOK_S = 14"]],
+"7 bakış 14 sn .4":[["LOOK_S = 10","LOOK_S = 14"],["EVIDENCE = 0.3","EVIDENCE = 0.4"]],
+"8 hareketsiz":[["if (k === 3 && spread < LIGHT)","if (k >= 0)"]],
+"9 ışıksız+beyazlatmasız .4 .85":[["k === 3 && spread < LIGHT","k === 3"],["spectrum(x).map((p, k) => p * (MIN_BPM + k * STEP_BPM)), total =","spectrum(x), total ="],["EVIDENCE = 0.3","EVIDENCE = 0.4"],["SURE = 0.8;","SURE = 0.85;"]]
+}

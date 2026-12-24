@@ -1,6 +1,6 @@
 // Çalıştır: test.html dosyasını tarayıcıda aç.
 // test.html?1/3 testlerin üçte birini çalıştırır (paralel koşmak için).
-const { analyze, Stabilizer } = Pulse;
+const { analyze, Stabilizer, Follower } = Pulse;
 const log = (s) => { document.querySelector('pre').textContent += s + '\n'; };
 const assert = (cond, msg = 'beklenen koşul sağlanmadı') => { if (!cond) throw new Error(msg); };
 const [part, parts] = (location.search.slice(1) || '1/1').split('/').map(Number);
@@ -32,7 +32,7 @@ function face({ bpm, seconds = 40, amp = 0.004, noise = 0.0008, light = 0.02, wa
     const l = 1 + light * Math.sin(2 * Math.PI * 0.15 * t) + light / 2 * Math.sin(2 * Math.PI * 1.7 * t);
     w = w.map((v) => v * 0.95 + gauss() * wander * 0.31);
     const ch = (base, k, j) => base * l * (1 + k * p + w[j] + noise * gauss());
-    out.push({ t, c: [ch(170, 0.33, 0), ch(120, 0.77, 1), ch(100, 0.53, 2)] });
+    out.push({ t, c: [ch(170, 0.33, 0), ch(120, 0.77, 1), ch(100, 0.53, 2)], m: [0, 0, 0, 100 * Math.log(150 * l)] });
   }
   return out;
 }
@@ -53,7 +53,7 @@ function finger({ bpm, amp = 0.015, harmonic = 0.4, seed = 1, red = 210 }) {
 
 // Uygulamadaki gibi saniyede bir analiz edip gösterilen değerleri toplar
 function session(samples, mode) {
-  const st = new Stabilizer();
+  const st = mode === 'finger' ? new Stabilizer() : new Follower();
   const shown = [];
   for (let end = 1; end <= samples[samples.length - 1].t; end++) {
     const est = analyze(samples.filter((s) => s.t <= end), mode);
@@ -89,6 +89,11 @@ test('parmak: güçlü harmonik nabzı ikiye katlamaz',
   () => expectBpm(session(finger({ bpm: 66, harmonic: 0.7 }), 'finger'), 66));
 test('parmak: nabız yoksa sayı uydurmaz', () => expectSilence((seed) => finger({ bpm: 70, amp: 0, seed }), 'finger'));
 
+test('yüz: nabız değişince takip eder', () => {
+  const a = face({ bpm: 70 }), b = face({ bpm: 95, seed: 2 });
+  const shown = session([...a, ...b.map((s) => ({ ...s, t: s.t + 40 }))]);
+  assert(Math.abs(shown[10] - 70) <= 3 && Math.abs(shown[shown.length - 1] - 95) <= 3, shown.map(Math.round).join(' '));
+});
 test('süre yetersizken null döner', () => {
   assert(analyze(face({ bpm: 70, seconds: 5 })) === null);
   assert(analyze([]) === null);

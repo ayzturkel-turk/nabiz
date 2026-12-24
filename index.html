@@ -24,7 +24,7 @@
   #stage > * { position: absolute; inset: 0; width: 100%; height: 100%; }
   video { object-fit: cover; visibility: hidden; }
   .live video { visibility: visible; }
-  .live[data-mode=face] video { transform: scaleX(-1); }
+  .live[data-mode=face] video, .live[data-mode=face] #overlay { transform: scaleX(-1); }
   #stage[data-mode=face]:not(.live) #poseFace, #stage[data-mode=finger]:not(.live) #poseFinger { display: block; }
   svg.pose { display: none; overflow: visible; padding: max(24px, env(safe-area-inset-top)) 24px 24px; }
   main { flex: 1; display: flex; flex-direction: column; padding: 14px 20px 0; gap: 10px; }
@@ -87,8 +87,9 @@
   <small id="note">Görüntü telefonundan çıkmaz, kaydedilmez. Tıbbi cihaz değildir, sağlık kararı için kullanma.</small>
 </main>
 
-<script src="pulse.js?v=2"></script>
-<script src="sampler.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="pulse.js?v=3"></script>
+<script src="face.js?v=3"></script>
+<script src="sampler.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

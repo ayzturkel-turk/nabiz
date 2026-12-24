@@ -1,0 +1,6 @@
+Bu klasördeki dosyalar Google MediaPipe projesindendir (Apache License 2.0, https://github.com/google-ai-edge/mediapipe):
+
+- `vision_bundle.mjs`, `vision_wasm_internal.js`, `vision_wasm_internal.wasm`: `@mediapipe/tasks-vision` 0.10.21
+- `face_landmarker.task`: Face Landmarker modeli (float16, sürüm 1)
+
+Uygulama bunları kendi adresinden yükler; hiçbir dış servise bağlanmaz.
