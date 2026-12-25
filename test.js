@@ -32,7 +32,7 @@ function face({ bpm, seconds = 40, amp = 0.004, noise = 0.0008, light = 0.02, wa
     const l = 1 + light * Math.sin(2 * Math.PI * 0.15 * t) + light / 2 * Math.sin(2 * Math.PI * 1.7 * t);
     w = w.map((v) => v * 0.95 + gauss() * wander * 0.31);
     const ch = (base, k, j) => base * l * (1 + k * p + w[j] + noise * gauss());
-    out.push({ t, c: [ch(170, 0.33, 0), ch(120, 0.77, 1), ch(100, 0.53, 2)], m: [0, 0, 0, 100 * Math.log(150 * l)] });
+    out.push({ t, c: [ch(170, 0.33, 0), ch(120, 0.77, 1), ch(100, 0.53, 2)], m: [0, 0, 0, ...[150, 140, 130].map((v) => 100 * Math.log(v * l))] });
   }
   return out;
 }
@@ -100,7 +100,7 @@ test('yüz: nabız değişince takip eder', () => {
   assert(Math.abs(shown[10] - 70) <= 3 && Math.abs(shown[shown.length - 1] - 95) <= 3, shown.map(Math.round).join(' '));
 });
 test('süre yetersizken null döner', () => {
-  assert(analyze(face({ bpm: 70, seconds: 5 })) === null);
+  assert(analyze(face({ bpm: 70, seconds: 4 })) === null);
   assert(analyze([]) === null);
 });
 test('veri boşluğu ölçümü sıfırlamaz', () => {

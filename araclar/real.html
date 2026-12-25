@@ -10,10 +10,10 @@ const files=[...page.querySelectorAll('script')].map(s=>s.getAttribute('src'));p
 document.querySelector('base').href=`/${app}/`;
 document.body.append(...page.body.childNodes);
 for(const s of files)await new Promise(ok=>{const e=document.createElement('script');e.src=s;e.onload=ok;document.body.append(e)});
-const X0=(s)=>(0,eval)(s);if(app==='new')await X0('faceReady');
+const X0=(s)=>(0,eval)(s);let PEND=0;if(app==='new'){await X0('faceReady');await X0('heartReady');const H=X0('heart'),p0=H.push;H.push=(a,t,d)=>{PEND++;p0(a,t,v=>{d(v);PEND--})}}
 const {FaceLandmarker}=await import('/new/vendor/vision_bundle.mjs');
 const fl=await FaceLandmarker.createFromOptions({wasmLoaderPath:'/new/vendor/vision_wasm_internal.js',wasmBinaryPath:'/new/vendor/vision_wasm_internal.wasm'},{baseOptions:{modelAssetPath:'/new/vendor/face_landmarker.task',delegate:'CPU'},runningMode:'IMAGE',numFaces:1,minFaceDetectionConfidence:.3});
-const gt=await(await fetch('/gt.json')).json();const names=Object.keys(gt).filter((_,i)=>i%+q.get('n')===+q.get('k'));
+const gt=await(await fetch('/gt.json')).json();const only=q.get('only');const names=Object.keys(gt).filter(x=>!only||new RegExp('^('+only+')').test(x)).filter((_,i)=>i%+q.get('n')===+q.get('k'));
 const X=(s)=>(0,eval)(s);
 const out=[];
 for(const name of names){try{
@@ -36,7 +36,7 @@ for(const name of names){try{
    const h=(y1-y0)/.62,w=h*.75;box={w:360,h:480,sx:(x0+x1)/2-w/2,sy:(y0+y1)/2-h*.52,sw:w,sh:h};view.width=360;view.height=480;out.push({name,face:Math.round(y1-y0)+'px'})}
   vx.fillStyle='#888';vx.fillRect(0,0,360,480);vx.drawImage(c,box.sx,box.sy,box.sw,box.sh,0,0,360,480);
   const t=100+i/fps,a=performance.now();
-  X('onFrame')(t*1000,{captureTime:t*1000,mediaTime:t});ms+=performance.now()-a;
+  X('onFrame')(t*1000,{captureTime:t*1000,mediaTime:t});ms+=performance.now()-a;while(PEND)await new Promise(r=>setTimeout(r));
   if(i&&Math.floor(i/fps)!==Math.floor((i-1)/fps)){const run=X('run');seen.push([document.getElementById('bpm').textContent,run.est?+(run.est.bpm||run.stable.bpm||0).toFixed(1):0,run.est?+(run.est.quality??run.stable.quality).toFixed(2):0,start+i,document.getElementById('status').textContent.slice(0,40)])}
   i++;return true};
  let go=true;
