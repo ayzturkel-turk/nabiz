@@ -4,15 +4,18 @@ const stage = $('stage'), video = $('video'), overlay = $('overlay'), wave = $('
 const { MIN_S, MIN_FACE_S, FS, analyze, Stabilizer, Follower } = Pulse;
 
 const STEPS = {
-  face: ['Telefonu göz hizasında, dayalı tut.', 'Yüzün ovali doldursun, ışık önden gelsin.', 'Canlı ölçer. Sakin durursan daha çabuk bulur.'],
+  self: ['Kamera yüzünü görsün. Yakında olman gerekmez.', 'Işık yüzüne gelsin.', 'Canlı ölçer. Sakin durursan daha çabuk bulur.'],
+  other: ['Ölçeceğin kişiden izin al.', 'Kamerayı ona çevir. Yüzünü kendisi bulup yakınlaşır.', 'Yüzü görünür kalsın, bir iki metre idealdir.'],
   finger: ['Parmak ucunla arka kamerayı ve flaşı birlikte kapat.', 'Hafifçe dokun. Bastırınca kan çekilir.', 'Elini masaya koy, kıpırdamadan bekle.'],
 };
+const SMALL = 60;        // yüz videoda bu kadar pikselden kısaysa ölçüm zayıflar
 const GUESS = 0.5;       // yüz: bu olasılığın üstünde aday nabız soluk renkle, "tahmin" diye gösterilir
 const LONG_S = 60;       // bu süre sonunda hâlâ sonuç yoksa başka yol öner
 const SWEEP_S = 6;       // dalga grafiğinde görünen süre
 const LAG_S = 1;         // dalganın son kısmı henüz oturmadığı için gecikmeli çizilir
 
 let mode = 'face';
+let other = false;       // yüz modu: arka kamerayla karşıdaki kişi
 let faceModel = null;    // yüz modeli yüklenene kadar null
 const faceReady = loadFaceModel().then((m) => { faceModel = m; }).catch((e) => console.warn('Yüz modeli yüklenemedi, yedek yöntem kullanılacak:', e));
 let heart = null;        // nabız modeli yüklenene kadar null; yüklenemezse yalnız renk yöntemiyle ölçülür
@@ -33,7 +36,8 @@ const close = (stream) => stream.getTracks().forEach((t) => t.stop());
 const hasTorch = (stream) => !!stream.getVideoTracks()[0].getCapabilities?.().torch;
 
 async function openCamera() {
-  if (mode === 'face') return open({ facingMode: 'user' });
+  // Uzaktaki yüzde yeterli piksel kalsın diye yüksek çözünürlük istenir; kamera veremezse elindekini verir
+  if (mode === 'face') return open(other ? { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } : { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } });
   let stream = await open({ facingMode: { ideal: 'environment' } });
   if (hasTorch(stream)) return stream;
   // Çok kameralı telefonlarda flaş yalnızca arka kameralardan birine bağlı olabilir.
@@ -119,7 +123,7 @@ function newRun(stream, torch) {
   return {
     stream, torch, last: null, lock: null, scale: 0, seenAt: 0,
     samples: [], stable: mode === 'face' ? new Follower() : new Stabilizer(), est: null, shown: null, ticks: 0, lastTick: 0,
-    lum: 0, share: 0, speed: 0, ok: true, side: 1, back: 1, tune: null,
+    lum: 0, share: 0, speed: 0, ok: true, side: 1, back: 1, tune: null, zoom: null, size: 0, unit: 0, jump: null, lostAt: null,
   };
 }
 
@@ -134,6 +138,7 @@ function layout() {
   run.sampler = new Sampler(work.width, work.height, mode, faceModel);
   run.stable = mode === 'face' ? new Follower() : new Stabilizer();
   run.samples = [];
+  run.zoom = null;
 }
 
 function onFrame(now, meta) {
@@ -149,8 +154,13 @@ function onFrame(now, meta) {
   if (!vw) return;
   const k = Math.max(work.width / vw, work.height / vh);
   const cw = work.width / k, ch = work.height / k;
-  wctx.drawImage(video, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, work.width, work.height);
+  const view = { x: (vw - cw) / 2, y: (vh - ch) / 2, w: cw, h: ch };
+  const zooming = mode === 'face' && faceModel;
+  if (zooming && (!run.zoom || run.zoom.view.w !== view.w || run.zoom.view.h !== view.h)) run.zoom = new Zoom(view);
+  const part = zooming ? run.zoom.region : view;
+  wctx.drawImage(video, part.x, part.y, part.w, part.h, 0, 0, work.width, work.height);
   const got = run.sampler.read(wctx.getImageData(0, 0, work.width, work.height).data, work);
+  if (zooming) track(got, part, t);
 
   run.t0 ??= t;
   const sample = { t, c: got.c, m: got.m, ok: got.ok };
@@ -161,7 +171,7 @@ function onFrame(now, meta) {
   run.ok = got.ok;
   run.lum += 0.1 * (got.lum - run.lum);
   run.share += 0.1 * (got.share - run.share);
-  run.speed += 0.05 * (run.sampler.speed - run.speed);
+  run.speed += 0.05 * ((got.speed ?? run.sampler.speed) - run.speed);
   if (got.side) { run.side += 0.05 * (got.side - run.side); run.back += 0.05 * (got.back - run.back); }
   if (mode === 'face') steadyCamera(t);
 
@@ -174,6 +184,35 @@ function onFrame(now, meta) {
     }
     render();
   }
+}
+
+// Parçadaki ölçüleri videonun tamamına çevirir ve yakınlaştırmayı günceller
+function track(got, part, t) {
+  const k = part.w / work.width, z = run.zoom;
+  if (!got.ok) {
+    run.outline = run.at = null;
+    run.lostAt ??= t;
+    // Yüz uzun süre yoksa dönen başka biri olabilir: eski kişinin nabzını ona taşıma
+    if (t - run.lostAt > 3 && run.samples.some((x) => x.ok)) { run.samples.length = 0; run.stable = new Follower(); run.est = run.shown = null; heart?.restart(); }
+    z.update(null);
+    return;
+  }
+  run.lostAt = null;
+  const line = run.sampler.outline.map(([x, y]) => [part.x + x * k, part.y + y * k]);
+  const xs = line.map((p) => p[0]), ys = line.map((p) => p[1]), top = Math.min(...ys), h = Math.max(...ys) - top;
+  run.outline = line;
+  run.size = h;
+  const m = got.m, x = part.x + m[0] * k, y = part.y + m[1] * k;
+  run.unit ||= h;
+  m[0] = x / run.unit * 100; m[1] = y / run.unit * 100; m[2] = 100 * Math.log(m[2] * k); // video ölçüsünde: parça değişince sıçramaz
+  got.speed = run.at ? Math.hypot(x - run.at[0], y - run.at[1]) / h * 260 : 0;
+  run.at = [x, y];
+  // Parça kayınca arka plan da değişir; bu bir ışık değişimi değildir, farkı çıkar
+  if (run.jump?.moved) run.jump.gap = run.jump.last.map((v, i) => v - m[3 + i]);
+  const gap = run.jump?.gap || [0, 0, 0];
+  for (let i = 0; i < 3; i++) m[3 + i] += gap[i];
+  const moved = z.update({ x: (Math.min(...xs) + Math.max(...xs)) / 2, y: top + h / 2, h });
+  run.jump = { gap, last: m.slice(3, 6), moved };
 }
 
 // Telefon pozlamayı ve renk ayarını sürekli değiştirir; bu, nabızdan çok daha büyük bir dalgadır. Yüz bulunup
@@ -209,7 +248,7 @@ async function steadyCamera(t) {
 function setState(s) { document.body.dataset.state = s; }
 
 function setBusy(busy) {
-  $('go').disabled = $('tabFace').disabled = $('tabFinger').disabled = busy;
+  for (const id of ['go', 'tabFace', 'tabOther', 'tabFinger']) $(id).disabled = busy;
   const last = document.body.dataset.state === 'done';
   $('go').textContent = run ? 'Bitir' : last ? 'Tekrar ölç' : 'Ölçümü başlat';
   $('go').classList.toggle('stop', !!run);
@@ -233,7 +272,7 @@ function render() {
   const clean = s.reduce((n, x, i) => n + (i && x.ok ? Math.min(0.3, x.t - s[i - 1].t) : 0), 0);
   const sure = !e ? 0 : face ? run.stable.quality : e.quality;
   const guess = !run.shown && face && e && run.ok && sure >= GUESS ? run.stable.guess : 0;
-  const far = face && run.ok && run.share < 0.4, shaky = face && run.speed > 1.2;
+  const far = face && run.ok && run.size > 0 && run.size < SMALL, shaky = face && run.speed > 1.2;
   const dark = face && run.ok && run.lum < 35, dim = face && run.ok && run.lum < 70;
   const back = face && run.ok && run.back > 2, side = face && run.ok && run.side > 1.8;
 
@@ -255,16 +294,16 @@ function render() {
   let msg;
   if (run.shown && !run.stable.held) msg = 'Canlı ölçülüyor.';
   else if (run.shown) msg = 'Kısa bir bozulma oldu, ölçüm sürüyor.';
-  else if (face && !run.ok) msg = 'Yüzünü göremiyorum. Yüzün ovali doldursun.';
+  else if (face && !run.ok) msg = other ? 'Yüz arıyorum. Karşındakinin yüzü görünsün.' : 'Yüzünü arıyorum. Yüzün kamerada görünsün.';
   else if (!face && !run.ok) msg = run.torch ? 'Parmağınla kamerayı ve flaşı birlikte kapat. Görüntü tamamen kırmızı olmalı.' : 'Flaş açılamadı. Parmağını kameraya koyup parlak bir ışığa tut.';
-  else if (dark) msg = 'Çok karanlık. Ekran parlaklığını sonuna kadar aç ve telefonu yaklaştır.';
-  else if (far) msg = 'Telefonu yaklaştır, yüzün ovali doldursun.';
-  else if (shaky) msg = 'Telefon titriyor. Bir yere daya ya da dirseklerini masaya koy.';
-  else if (s.length && s[s.length - 1].t - run.t0 > LONG_S) msg = face ? 'Sinyal zayıf kalıyor. Pencereye dön ya da parmaktan ölç, o daha kolay bulur.' : 'Sinyal zayıf kalıyor. Parmağını ısıt ve daha hafif dokun.';
+  else if (dark) msg = other ? 'Çok karanlık. Yüzüne biraz ışık gelsin.' : 'Çok karanlık. Ekran parlaklığını sonuna kadar aç ya da ışığı yak.';
+  else if (far && !guess) msg = 'Yüz çok uzakta, ölçüm zayıf kalabilir. Biraz yaklaşmak işe yarar.';
+  else if (shaky && !guess) msg = 'Çok hareket var. Ölçüyorum ama biraz durulunca daha çabuk bulur.';
+  else if (s.length && s[s.length - 1].t - run.t0 > LONG_S) msg = face ? 'Sinyal zayıf kalıyor. Yüze daha çok ışık gelmesi en çok işe yarayan şey.' : 'Sinyal zayıf kalıyor. Parmağını ısıt ve daha hafif dokun.';
   else if (!e) msg = `İlk sonuç için ${Math.max(1, Math.ceil(wait - clean))} saniye.`;
-  else if (back && !guess) msg = 'Işık arkandan geliyor. Ölçüyorum ama yüzünü ışığa dönersen daha çabuk bulur.';
-  else if (side && !guess) msg = 'Işık yandan geliyor. Ölçüyorum ama yüzünü ışığa dönersen daha çabuk bulur.';
-  else if (dim && !guess) msg = 'Işık loş, biraz uzun sürebilir. Ekran parlaklığını artırmak işe yarar.';
+  else if (back && !guess) msg = 'Işık arkadan geliyor. Ölçüyorum ama yüz ışığa dönerse daha çabuk bulur.';
+  else if (side && !guess) msg = 'Işık yandan geliyor. Ölçüyorum ama yüz ışığa dönerse daha çabuk bulur.';
+  else if (dim && !guess) msg = 'Işık loş, biraz uzun sürebilir.';
   else if (guess) msg = 'Nabza benzer bir dalga buldum, emin olmak için bekliyorum.';
   else msg = face ? 'Sinyal aranıyor. Biraz sakin durursan daha çabuk bulur.' : 'Sinyal zayıf. Parmağını biraz daha hafif bastır.';
   setText($('status'), msg);
@@ -274,8 +313,8 @@ function render() {
   const fill = run.shown ? 100 : 45 * Math.min(1, clean / wait) + 45 * sure;
   $('fill').style.strokeDasharray = `${fill.toFixed(0)} 100`;
   const fps = s.length > 1 ? (s.length - 1) / (s[s.length - 1].t - s[0].t) : 0;
-  $('note').textContent = `${face ? 'yüz' : 'parmak'}, ${fps.toFixed(0)} kare/sn, ışık ${run.lum.toFixed(0)}, `
-    + `kapsama %${(run.share * 100).toFixed(0)}, hareket ${run.speed.toFixed(1)}, sinyal %${e ? (sure * 100).toFixed(0) : '-'}, aday ${e ? Math.round((face ? run.stable.guess : e.bpm) || 0) || '-' : '-'}`
+  $('note').textContent = `${face ? (other ? 'karşıdaki' : 'yüz') : 'parmak'}, ${fps.toFixed(0)} kare/sn, ışık ${run.lum.toFixed(0)}, `
+    + `${face ? `yüz ${run.size.toFixed(0)} px` : `kapsama %${(run.share * 100).toFixed(0)}`}, hareket ${run.speed.toFixed(1)}, sinyal %${e ? (sure * 100).toFixed(0) : '-'}, aday ${e ? Math.round((face ? run.stable.guess : e.bpm) || 0) || '-' : '-'}`
     + (face ? `, model ${faceModel ? 'var' : 'YOK'}/${heart ? 'var' : 'YOK'}, kamera kilidi ${run.tune?.state || 'yok'}, ` : `, flaş ${run.torch ? 'açık' : 'yok'}, `) + `${video.videoWidth}×${video.videoHeight}`;
 }
 
@@ -299,14 +338,14 @@ function draw() {
   }
   const clean = !!run.shown;
 
-  // Bulunan yüzün ince çizgisi; nabız doğrulanınca içi her atımda hafifçe kızarır.
-  const c = overlay.getContext('2d'), z = overlay.height / work.height, o = run.sampler.oval, face = run.sampler.outline;
+  // Bulunan yüzün çizgisi (videodaki yerinde); nabız doğrulanınca içi her atımda hafifçe kızarır.
+  const c = overlay.getContext('2d'), z = overlay.height / work.height, o = run.sampler.oval, v = run.zoom?.view, unit = overlay.width / stage.clientWidth;
   c.clearRect(0, 0, overlay.width, overlay.height);
   c.beginPath();
-  if (face) { for (const [x, y] of face) c.lineTo(x * z, y * z); c.closePath(); }
+  if (run.outline && v) { for (const [x, y] of run.outline) c.lineTo((x - v.x) / v.w * overlay.width, (y - v.y) / v.h * overlay.height); c.closePath(); }
   else if (mode === 'finger' || !faceModel) c.ellipse(o.x * z, o.y * z, o.rx * z, o.ry * z, 0, 0, 2 * Math.PI);
   if (clean) { c.fillStyle = `rgba(196,22,47,${(0.14 + 0.14 * waveAt(now)).toFixed(3)})`; c.fill(); }
-  if (mode === 'face') { c.lineWidth = 2 * overlay.width / stage.clientWidth; c.strokeStyle = '#ffffffb0'; c.stroke(); }
+  if (mode === 'face') { c.lineWidth = 2.5 * unit; c.strokeStyle = '#fff'; c.stroke(); }
 
   const g = wave.getContext('2d'), W = wave.width, H = wave.height;
   g.clearRect(0, 0, W, H);
@@ -322,21 +361,25 @@ function draw() {
 
 // ---------- düğmeler ----------
 
-function setMode(m) {
+function setMode(m, away = false) {
   if (run) stop();
   mode = document.body.dataset.mode = m;
-  $('tabFace').setAttribute('aria-pressed', m === 'face');
-  $('tabFinger').setAttribute('aria-pressed', m === 'finger');
-  $('steps').innerHTML = STEPS[m].map((t) => `<li>${t}</li>`).join('');
-  const H = m === 'face' ? 400 : 300; // halka: yüzde oval, parmakta daire; tepeden başlar
+  other = away;
+  const who = document.body.dataset.who = m === 'finger' ? 'finger' : away ? 'other' : 'self';
+  for (const [id, w] of [['tabFace', 'self'], ['tabOther', 'other'], ['tabFinger', 'finger']]) $(id).setAttribute('aria-pressed', who === w);
+  $('steps').innerHTML = STEPS[who].map((t) => `<li>${t}</li>`).join('');
+  // Halka, kamera penceresinin çevresi: yüzde yuvarlak köşeli dikdörtgen, parmakta daire; üst ortadan başlar
+  const [H, R] = m === 'face' ? [400, 38] : [300, 147], B = H - 3;
   $('ring').setAttribute('viewBox', `0 0 300 ${H}`);
-  for (const p of $('ring').children) p.setAttribute('d', `M150 3A147 ${H / 2 - 3} 0 0 1 150 ${H - 3}A147 ${H / 2 - 3} 0 0 1 150 3`);
+  const arc = (x, y) => `A${R} ${R} 0 0 1 ${x} ${y}`;
+  for (const p of $('ring').children) p.setAttribute('d', `M150 3H${297 - R}${arc(297, 3 + R)}V${B - R}${arc(297 - R, B)}H${3 + R}${arc(3, B - R)}V${3 + R}${arc(3 + R, 3)}H150`);
   $('fill').style.strokeDasharray = '0 100';
   setState('idle');
   setText($('status'), '');
   setBusy(false);
 }
 $('tabFace').onclick = () => setMode('face');
+$('tabOther').onclick = () => setMode('face', true);
 $('tabFinger').onclick = () => setMode('finger');
 $('go').onclick = () => (run ? stop() : start());
 addEventListener('resize', () => { if (run) layout(); });

@@ -25,20 +25,21 @@
   button { font: inherit; border: 0; background: none; color: inherit; touch-action: manipulation; cursor: pointer; }
   button:focus-visible, summary:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 
-  .tabs { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); }
+  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); }
   .tabs button { min-height: 48px; font-weight: 600; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1px; }
   .tabs [aria-pressed=true] { color: var(--ink); border-color: var(--blood); }
   .tabs button:disabled { opacity: .5; }
 
-  /* Kamera penceresi: yüz için oval, parmak için daire. Çevresindeki halka ölçümün ilerleyişi. */
+  /* Kamera penceresi: yüz için dikdörtgen (yüz içinde her yerde olabilir), parmak için daire. Çevresindeki halka ölçümün ilerleyişi. */
   .frame { position: relative; margin: 20px auto 0; height: min(44svh, 400px); aspect-ratio: 3 / 4; flex: none; }
   [data-mode=finger] .frame { height: min(34svh, 300px); aspect-ratio: 1; }
-  #stage { position: absolute; inset: 9px; border-radius: 50%; overflow: hidden; background: var(--tint); }
+  #stage { position: absolute; inset: 9px; border-radius: 32px; overflow: hidden; background: var(--tint); }
+  [data-mode=finger] #stage { border-radius: 50%; }
   #stage > * { position: absolute; inset: 0; width: 100%; height: 100%; }
   #stage video { object-fit: cover; visibility: hidden; }
   #stage.live video { visibility: visible; }
   #stage.live .pose { display: none; }
-  [data-mode=face] #stage.live video, [data-mode=face] #stage.live #overlay { transform: scaleX(-1); }
+  [data-who=self] #stage.live video, [data-who=self] #stage.live #overlay { transform: scaleX(-1); }
   [data-mode=face] #poseFinger, [data-mode=finger] #poseFace { display: none; }
   #ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   #ring path { fill: none; stroke-width: 6; }
@@ -93,17 +94,18 @@
   @media (prefers-reduced-motion: reduce) { #ring .fill { transition: none; } }
 </style>
 </head>
-<body data-mode="face" data-state="idle">
+<body data-mode="face" data-who="self" data-state="idle">
 <div class="tabs" role="group" aria-label="Ölçüm yöntemi">
-  <button id="tabFace" aria-pressed="true">Yüzden</button>
-  <button id="tabFinger" aria-pressed="false">Parmaktan</button>
+  <button id="tabFace" aria-pressed="true">Kendim</button>
+  <button id="tabOther" aria-pressed="false">Karşımdaki</button>
+  <button id="tabFinger" aria-pressed="false">Parmak</button>
 </div>
 
 <div class="frame">
   <div id="stage">
     <video id="video" playsinline muted></video>
     <canvas id="overlay" aria-hidden="true"></canvas>
-    <svg id="poseFace" class="pose" viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Yüz, çerçeveyi dolduruyor">
+    <svg id="poseFace" class="pose" viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Kameraya bakan yüz">
       <path d="M20 400c4-62 58-84 130-84s126 22 130 84z" fill="#c4162f"/>
       <path d="M118 262h64v62c-18 20-46 20-64 0z" fill="#d98f7a"/>
       <ellipse cx="150" cy="190" rx="78" ry="102" fill="#efb29d"/>
@@ -139,10 +141,11 @@
 <details id="diag"><summary>Teknik bilgi</summary><span id="note"></span></details>
 <small>Görüntü telefonundan çıkmaz, kaydedilmez. Tıbbi cihaz değildir.</small>
 
-<script src="pulse.js?v=6"></script>
-<script src="face.js?v=6"></script>
-<script src="heart.js?v=6"></script>
-<script src="sampler.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="pulse.js?v=7"></script>
+<script src="face.js?v=7"></script>
+<script src="heart.js?v=7"></script>
+<script src="sampler.js?v=7"></script>
+<script src="zoom.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
