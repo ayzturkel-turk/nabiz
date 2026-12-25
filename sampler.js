@@ -9,6 +9,14 @@
   const OUTLINE = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148,
     176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
 
+  // Konuşurken oynayan noktalar: dudaklar, çene. Yüzün konumu bunlardan hesaplanmaz.
+  const LOOSE = new Set([0, 11, 12, 13, 14, 15, 16, 17, 18, 37, 39, 40, 61, 78, 80, 81, 82, 84, 87, 88, 91, 95, 146, 178, 181, 185, 191,
+    267, 269, 270, 291, 308, 310, 311, 312, 314, 317, 318, 321, 324, 375, 402, 405, 409, 415, 83, 85, 86, 90, 180, 179, 89, 96, 77,
+    313, 315, 316, 320, 404, 403, 319, 325, 307, 148, 149, 150, 152, 169, 170, 171, 175, 176, 199, 200, 201, 208, 140, 32,
+    377, 378, 379, 394, 395, 396, 400, 421, 428, 369, 262, 136, 365]);
+  const SIDE = 36;
+  const MOVES = 6; // konum x, y, boy, arka plan ışığı r, g, b
+
   // Yedek yöntem ve parmak için bölge merkezleri, ovalin yarıçapına göre (-1..1)
   const GRID = [];
   for (const v of [-0.62, -0.38, -0.14, 0.1, 0.34, 0.6]) {
@@ -39,7 +47,7 @@
     // data: RGBA, canvas: aynı kare → { c: bölge renkleri, m: yüzün konumu, boyu ve arka plan ışığı, ok, lum, share }
     read(data, canvas) {
       this.shrink(data);
-      if (this.model) return this.readFace(this.model.find(canvas));
+      if (this.model) return this.readFace(this.model.find(canvas), data);
       if (this.mode === 'face') this.track();
       const o = this.oval, grid = this.grid, c = new Float32Array(grid.length * 3);
       let lum = 0, skin = 0, red = 0;
@@ -51,45 +59,95 @@
         if (r > 40 && r > 1.15 * Math.max(g, b)) red++;
       });
       const m = [o.x - this.home.x, o.y - this.home.y, (o.ry / this.home.ry - 1) * 100,
-        this.background([[o.x - o.rx, o.y - o.ry], [o.x + o.rx, o.y + o.ry]])];
+        ...this.background([[o.x - o.rx, o.y - o.ry], [o.x + o.rx, o.y + o.ry]])];
       const share = (this.mode === 'face' ? skin : red) / grid.length;
       return { c, m, ok: this.mode === 'face' || share > 0.7, lum, share };
     }
 
-    readFace(points) {
-      const c = new Float32Array(SKIN.length * 3), last = this.last;
-      if (!points) {
-        this.outline = this.last = null;
-        return { c, m: [0, 0, 0, 0], ok: false, lum: 0, share: 0 };
+    readFace(raw, data) {
+      const n = SKIN.length, c = new Float32Array(n * 3);
+      if (!raw) {
+        this.outline = this.last = this.shape = null;
+        return { c, m: new Array(MOVES).fill(0), ok: false, lum: 0, share: 0 };
       }
-      const at = (i) => [points[i].x * this.W, points[i].y * this.H];
+      const A = this.align(raw), at = (i) => { const [x, y] = this.shape[i]; return [A[0] * x + A[1] * y + A[2], A[3] * x + A[4] * y + A[5]]; };
       this.outline = OUTLINE.map(at);
       const ys = this.outline.map((p) => p[1]), h = Math.max(...ys) - Math.min(...ys);
-      let lum = 0;
-      SKIN.forEach((i, k) => {
-        this.patch(...at(i), 0.045 * h, c, k * 3);
-        lum += (c[k * 3] + c[k * 3 + 1] + c[k * 3 + 2]) / 3 / SKIN.length;
-      });
-      const [x, y] = at(4);
-      this.speed = last ? Math.hypot(x - last[0], y - last[1]) : 0;
+      SKIN.forEach((i, k) => this.patch(...at(i), 0.045 * h, c, k * 3));
+      const mean = (from, to) => { let v = 0; for (let k = from * 3; k < to * 3; k++) v += c[k]; return v / (to - from) / 3; };
+      const lum = mean(0, n), left = mean(11, 21), right = mean(21, 31); // yanaklar (SKIN sırası)
+      const [x, y] = [A[2], A[5]], light = this.background(this.outline);
+      this.speed = this.last ? Math.hypot(x - this.last[0], y - this.last[1]) : 0;
       this.last = [x, y];
-      return { c, m: [x, y, h, this.background(this.outline)], ok: true, lum, share: h / this.H };
+      return {
+        c, ok: true, lum, share: h / this.H, tile: this.tile(data, this.shape.map((_, i) => at(i))),
+        m: [x, y, Math.sqrt(Math.abs(A[0] * A[4] - A[1] * A[3])) * 100, ...light],
+        side: Math.max(left, right) / (Math.min(left, right) + 1), back: Math.exp(light[1] / 100) / (lum + 1),
+      };
+    }
+
+    // Yüzün tamamı SIDE×SIDE küçük kare olarak (0..1), nabız modelinin girdisi. Her hücre, altına düşen
+    // piksellerin ortalamasıdır; kenarlardaki pikseller kapladıkları pay kadar sayılır.
+    tile(data, points) {
+      const { W, H } = this, N = SIDE, out = new Float32Array(N * N * 3);
+      const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+      const x0 = Math.min(...xs), y0 = Math.min(...ys), dx = (Math.max(...xs) - x0) / N, dy = (Math.max(...ys) - y0) / N;
+      const span = (a, d, max) => Array.from({ length: N }, (_, i) => { // [ilk piksel, paylar…]
+        const lo = Math.min(max - 1, Math.max(0, a + i * d)), hi = Math.min(max, Math.max(lo + 0.01, a + (i + 1) * d)), w = [];
+        for (let p = Math.floor(lo); p < hi; p++) w.push((Math.min(hi, p + 1) - Math.max(lo, p)) / (hi - lo));
+        return [Math.floor(lo), w];
+      });
+      const cols = span(x0, dx, W), rows = span(y0, dy, H);
+      rows.forEach(([py, wy], j) => cols.forEach(([px, wx], i) => {
+        let r = 0, g = 0, b = 0;
+        wy.forEach((v, q) => { for (let p = 0, k = ((py + q) * W + px) * 4; p < wx.length; p++, k += 4) { const w = v * wx[p]; r += w * data[k]; g += w * data[k + 1]; b += w * data[k + 2]; } });
+        const k = (j * N + i) * 3;
+        out[k] = r / 255; out[k + 1] = g / 255; out[k + 2] = b / 255;
+      }));
+      return out;
+    }
+
+    // Model her noktayı kareden kareye 1-2 piksel oynatır; bölge ciltte kayınca nabızdan büyük gürültü olur.
+    // Bu yüzden noktalara tek tek değil, yüzün tamamının (ağız hariç) konumuna güvenilir: yavaşça öğrenilen
+    // yüz şekli, o karedeki noktalara en iyi oturan kayma + dönme + ölçekle yerine konur.
+    align(raw) {
+      const { W, H } = this, P = raw.map((p) => [p.x * W, p.y * H]);
+      if (!this.shape) {
+        let x = 0, y = 0;
+        for (const p of P) { x += p[0] / P.length; y += p[1] / P.length; }
+        this.shape = P.map((p) => [(p[0] - x) / H, (p[1] - y) / H]);
+      }
+      const S = this.shape, M = [0, 0, 0, 0, 0, 0], X = [0, 0, 0], Y = [0, 0, 0];
+      for (let i = 0; i < P.length; i++) {
+        if (LOOSE.has(i)) continue;
+        const [u, v] = S[i], [x, y] = P[i];
+        M[0] += u * u; M[1] += u * v; M[2] += u; M[3] += v * v; M[4] += v; M[5] += 1;
+        X[0] += u * x; X[1] += v * x; X[2] += x; Y[0] += u * y; Y[1] += v * y; Y[2] += y;
+      }
+      const A = [...solve3(M, X), ...solve3(M, Y)], det = A[0] * A[4] - A[1] * A[3];
+      for (let i = 0; i < P.length; i++) { // şekli ~2 sn'de öğren: başın yavaş dönüşüne uyum sağlar
+        const x = P[i][0] - A[2], y = P[i][1] - A[5];
+        S[i][0] += 0.015 * ((A[4] * x - A[1] * y) / det - S[i][0]);
+        S[i][1] += 0.015 * ((A[0] * y - A[3] * x) / det - S[i][1]);
+      }
+      return A;
     }
 
     // Yüzün iki yanındaki ve üstündeki ortak ışık (logaritma): lamba ya da pozlama değişimi burada da görülür.
     // Ortanca alınır ki arkadaki tek bir hareketli şey (saat, televizyon) ışık değişimi sanılmasın.
     background(face) {
-      const { cw, ch, lum, cell } = this;
+      const { cw, ch, cells, cell } = this;
       const xs = face.map((p) => p[0] / cell), ys = face.map((p) => p[1] / cell);
       const top = Math.min(...ys), bottom = Math.max(...ys), pad = 0.12 * (bottom - top);
       const left = Math.min(...xs) - pad, right = Math.max(...xs) + pad;
-      const all = [];
+      const all = [[], [], []];
       for (let y = 0; y < Math.min(ch, bottom - pad); y += 2) {
-        for (let x = 0; x < cw; x += 2) if (y < top - 2 * pad || x < left || x > right) all.push(lum[y * cw + x]);
+        for (let x = 0; x < cw; x += 2) if (y < top - 2 * pad || x < left || x > right) for (let k = 0; k < 3; k++) all[k].push(cells[(y * cw + x) * 3 + k]);
       }
-      all.sort((a, b) => a - b);
-      const mid = all.slice(all.length * 0.3, all.length * 0.7); // ortadaki %40'ın ortalaması: ortanca kadar sağlam, daha pürüzsüz
-      return mid.length ? 100 * Math.log(mid.reduce((a, b) => a + b, 0) / mid.length + 1) : 0;
+      return all.map((v) => {
+        const mid = Float32Array.from(v).sort().subarray(v.length * 0.3, v.length * 0.7); // ortadaki %40'ın ortalaması: ortanca kadar sağlam, daha pürüzsüz
+        return mid.length ? 100 * Math.log(mid.reduce((a, b) => a + b, 0) / mid.length + 1) : 0;
+      });
     }
 
     shrink(data) {
@@ -174,6 +232,13 @@
       }
       this.speed = Math.hypot(this.oval.x - before.x, this.oval.y - before.y);
     }
+  }
+
+  // [a b c; b d e; c e f] · x = y
+  function solve3([a, b, c, d, e, f], [x, y, z]) {
+    const A = d * f - e * e, B = c * e - b * f, C = b * e - c * d, k = 1 / (a * A + b * B + c * C);
+    const D = a * f - c * c, E = b * c - a * e, F = a * d - b * b;
+    return [k * (A * x + B * y + C * z), k * (B * x + D * y + E * z), k * (C * x + E * y + F * z)];
   }
 
   // 5 bilinmeyenli simetrik sistem (üst üçgen dolu gelir), Gauss eleme

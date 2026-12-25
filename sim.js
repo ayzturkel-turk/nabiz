@@ -147,7 +147,7 @@ function drive(opt, seconds = 40) {
     cost += performance.now() - a;
     if (i % sim.opt.fps === sim.opt.fps - 1) {
       const text = $('bpm').textContent;
-      seen.push({ v: text === '--' ? null : +text, msg: $('status').textContent, q: run.est ? run.est.quality ?? run.stable.quality : null, raw: run.est ? run.est.bpm ?? run.stable.bpm : null });
+      seen.push({ v: /^\d+$/.test(text) ? +text : null, msg: $('status').textContent, q: run.est ? run.est.quality ?? run.stable.quality : null, raw: run.est ? run.est.bpm ?? run.stable.bpm : null });
     }
   }
   run = null;
