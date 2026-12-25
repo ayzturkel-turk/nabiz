@@ -8,7 +8,7 @@ const STEPS = {
   other: ['Ölçeceğin kişiden izin al.', 'Kamerayı ona çevir. Yüzünü kendisi bulup yakınlaşır.', 'Yüzü görünür kalsın, bir iki metre idealdir.'],
   finger: ['Parmak ucunla arka kamerayı ve flaşı birlikte kapat.', 'Hafifçe dokun. Bastırınca kan çekilir.', 'Elini masaya koy, kıpırdamadan bekle.'],
 };
-const SMALL = 60;        // yüz videoda bu kadar pikselden kısaysa ölçüm zayıflar
+const SMALL = 25;        // yüz videoda bu kadar pikselden kısaysa ölçüm zayıflar
 const GUESS = 0.5;       // yüz: bu olasılığın üstünde aday nabız soluk renkle, "tahmin" diye gösterilir
 const LONG_S = 60;       // bu süre sonunda hâlâ sonuç yoksa başka yol öner
 const SWEEP_S = 6;       // dalga grafiğinde görünen süre

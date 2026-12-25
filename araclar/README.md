@@ -29,3 +29,15 @@ Sonuç (36 sn'lik oturumlar; koyu = doğrulanmış sayı, soluk = "tahmin"; kiş
 8 kişilik koşullarda nabzı normalde ölçülebilen kişiler seçildi; oranlar bu yüzden "normal" satırıyla doğrudan karşılaştırılamaz.
 
 Parmak modu: `parmak.cjs`, aynı 16 kişinin parmak ucu cihazı kayıtlarını telefon görüntüsündeki renklerle birleştirip dener.
+
+Uzaklık: `real.html?...&far=40&move=1` yüzü 720×1280'lik videoda 40 px boya küçültür, kamerayı oynatır, piksel gürültüsü ekler
+(uygulama yüzü kendisi arar ve yakınlaşır). Nabzı normalde ölçülebilen 8 kişi, 32 sn:
+
+| yüz boyu | doğru sayı gören | koyu sn doğru/yanlış |
+|---|---|---|
+| 130 px | 7/8 | 127/0 |
+| 70 px | 7/8 | 125/0 |
+| 40 px | 7/8 | 111/0 |
+| 25 px | 6/8 | 93/2 |
+| 70 px, kamera oynarken | 6/8 | 110/2 |
+| 40 px, kamera oynarken | 5/8 | 74/0 |
