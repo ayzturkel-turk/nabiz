@@ -20,3 +20,5 @@ Ayar seçimi (16 kişi, 112 ölçüm; "yapay": nabızsız yapay yüz, 400 ölç�
 | 1, 0.5 | 47 | 5 | 10 | 78 |
 
 (hepsinde LOOK_S 10, SURE 0.8.) Onay süresini uzatmak ve ikinci dalga payını değiştirmek dengeyi iyileştirmedi.
+
+Parmak modu: `parmak.cjs`, aynı 16 kişinin parmak ucu cihazı kayıtlarını telefon görüntüsündeki renklerle birleştirip dener.
