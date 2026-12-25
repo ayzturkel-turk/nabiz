@@ -122,3 +122,45 @@ test('tutarsız tahminler kabul edilmez', () => {
   const st = new Stabilizer();
   for (const bpm of [60, 90, 120, 75, 150, 55]) assert(st.update({ bpm, clean: true }) === null);
 });
+
+// Sahte göğüs: 32 parça, kimisi nefesle kalkar; kamera hepsini birlikte oynatır
+function chest({ rate, seconds = 25, amp = 0.5, sway = 3, noise = 0.03, seed = 1 }) {
+  const rand = rng(seed), gauss = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+  const v = new Float64Array(32), rows = [];
+  let cam = 0;
+  for (let i = 0; i < seconds * 15; i++) {
+    const t = i / 15;
+    cam = cam * 0.98 + sway * 0.2 * gauss();
+    for (let q = 0; q < 32; q++) v[q] += noise * gauss(); // kayma birikerek ölçülür, gürültüsü de birikir
+    rows.push({ t, v: v.map((x, q) => x + cam + (q < 16 ? amp * (q % 4) / 3 * Math.sin(2 * Math.PI * rate / 60 * t) : 0)), ok: new Uint8Array(32).fill(1) });
+  }
+  return rows;
+}
+for (const rate of [12, 18, 27]) {
+  test(`nefes: ${rate}/dk, kamera sallanırken`, () => {
+    const e = Breath.analyze(chest({ rate }));
+    assert(e && Math.abs(e.rate - rate) <= 1 && e.quality > 0.35, JSON.stringify(e));
+  });
+}
+test('nefes: yoksa sayı uydurmaz', () => {
+  let bad = 0;
+  for (let seed = 1; seed <= 30; seed++) bad += Breath.analyze(chest({ rate: 15, amp: 0, seed })).quality >= 0.35;
+  assert(bad <= 1, `${bad}/30`);
+});
+test('nefes: göğüs görünmüyorsa ya da süre kısaysa null', () => {
+  assert(Breath.analyze(chest({ rate: 15, seconds: 8 })) === null);
+  assert(Breath.analyze(chest({ rate: 15 }).map((r) => ({ ...r, ok: new Uint8Array(32) }))) === null);
+});
+test('nefes: görüntüdeki kaymayı ölçer', () => {
+  const c = document.createElement('canvas'), g = c.getContext('2d'), b = new Breath(), rand = rng(5);
+  c.width = 400; c.height = 480;
+  const dots = Array.from({ length: 900 }, () => [rand() * 400, 200 + rand() * 280, 3 + rand() * 7, rand() * 255]);
+  for (let i = 0; i < 28 * 15; i++) { // omuz bölgesinin üst yarısı nefesle 1,5 piksel oynar
+    const t = i / 15, up = 1.5 * Math.sin(2 * Math.PI * 16 / 60 * t);
+    g.fillStyle = '#777'; g.fillRect(0, 0, 400, 480);
+    for (const [x, y, r, l] of dots) { g.fillStyle = `rgb(${l},${l},${l})`; g.beginPath(); g.arc(x, y + (y < 330 ? up : 0), r, 0, 7); g.fill(); }
+    b.push(c, 400, 480, { x: 200, y: 150, h: 130 }, t);
+    if (i % 15 === 14) b.update();
+  }
+  assert(b.rate !== null && Math.abs(b.rate - 16) <= 1, `${b.rate} ${b.quality}`);
+});
