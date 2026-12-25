@@ -1,5 +1,5 @@
-// kayıtlı yüz ölçülerini ve sayıları tension.js'e oynatır
-const fs=require('fs'),g={};new Function('window',fs.readFileSync('/home/user/nabiz/tension.js','utf8'))(g);const S=__dirname+'/work/out/';
+// gerginlik.cjs WORK : gerginlik.html kayıtlarını (etiket lk) tension.js'e oynatır; sakin kişilerde yanlış alarmı sayar
+const fs=require('fs'),g={};new Function('window',fs.readFileSync(__dirname+'/../tension.js','utf8'))(g);const S=process.argv[2]+'/out/';
 let up=0,tot=0;for(const f of fs.readdirSync(S).filter(f=>/^lk_/.test(f)))for(const r of JSON.parse(fs.readFileSync(S+f))){if(!r.look){console.log(r);continue}
  const T=new g.Tension(),K=['blink','brow','lips','jaw','yaw','pitch'];let sec=0,lv=[],bl=0,why=new Set,D={};const n=(x)=>/^\d/.test(x)?+x:null;
  for(const l of r.look){const t=l?l[0]:null;if(t===null){T.look(null,0);continue}const b0=T.blinks.length;T.look(Object.fromEntries(K.map((k,i)=>[k,l[i+1]])),t);if(T.blinks.length>b0)bl++;

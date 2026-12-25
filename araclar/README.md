@@ -57,3 +57,10 @@ sürer (yüz yeri elle verilmiş), `nefes_puan.py WORK etiket` puanlar. 16 kişi
 Referans solunum kemeri değil, nabız kaydından dolaylı hesaptır.
 Denenip alınmayanlar (nabız, 10 sn'lik pencerede doğru tepe, normal/titrek/hareket/konuşma): ham model %91/38/44/72; yüz karesini arka plan
 ışığına bölmek %51/34/22/41; aynalanmış ikinci çalıştırma %90/39/43/76; dalgadan hareketi çıkarmak %92/43/43/74 (fark tesadüf düzeyinde).
+
+## Gerginlik (tension.js)
+
+`gerginlik.html?app=new&tag=lk&k=0&n=4&from=20&sec=100&far=130` kare kare yüz ölçülerini kaydeder, `gerginlik.cjs WORK` bunları oynatır.
+Sakin oturan 16 kişi: 12'sinde nabız kesinleşip gösterge açıldı, 556 sn'de yanlış alarm 0 (nefesin tek başına alarm vermesi
+kapatılmadan önce 5 sn). Ayar da aynı kişilerde yapıldı. Göz kırpma, iki kişide karelere bakılarak kabaca doğrulandı; yüz yandan
+(~45°) görününce kaçırır. GERÇEK STRESLE SINANMADI: elde stresli kayıt yok; yükselme yalnız yapay testlerde (test.js) denendi.

@@ -63,6 +63,8 @@
         if (points) this.changes.push({ key: k, name, diff: d, points });
         if (BODY.includes(k)) body += points; else face += points;
       }
+      // Nefes tek başına yetmez: ara sıra yanlış ölçülür, konuşurken de değişir
+      if (!this.changes.some((c) => c.key === 'heart')) body = Math.min(1, body);
       const sum = body && body + Math.min(2, face), want = sum >= 4 ? 2 : sum >= 2 ? 1 : 0;
       this.held = want === this.next ? this.held + 1 : 1;
       this.next = want;
