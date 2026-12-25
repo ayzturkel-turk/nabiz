@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><script src="breath.js"></script><script type="module">
+// nefes.html?k=0&n=4&from=20&sec=90&move=1&freeze=1&tag=n : breath.js'i gerçek videoyla sürer (yüz yeri elle verilmiş).
+// move: kamera salınımı (yüz boyunun ~%12'si) + titreme, noise: piksel gürültüsü; freeze: tek kare tekrarlanır, yani nefes YOKTUR
+const F={1305:[97,62,137],1649:[80,5,100],2245:[140,52,122],2964:[125,55,145],3571:[270,10,100],3783:[75,60,165],4321:[250,55,130],5044:[170,90,155],5644:[140,25,115],5948:[55,5,125],6368:[65,45,145],7186:[100,105,185],7942:[155,95,170],8384:[70,25,140],8802:[120,45,135],9676:[205,55,140]};
+const q=new URLSearchParams(location.search),N=(k,d=0)=>+(q.get(k)??d),gs=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.2832*Math.random());
+const sm=tau=>{let v=gs(),y=0;return dt=>{const a=Math.exp(-dt/tau);v=v*a+gs()*Math.sqrt(1-a*a);return y+=(v-y)*Math.min(1,dt/(tau*.4))}};
+const gt=await(await fetch('/gt.json')).json(),out=[];
+for(const name of Object.keys(gt).filter((_,i)=>i%N('n',1)===N('k'))){
+ const fps=gt[name].fps,start=Math.round(N('from',20)*fps),n=Math.round(N('sec',60)*fps),size=640*480*4,b=new Breath(),seen=[];
+ const c=document.createElement('canvas');c.width=640;c.height=480;const cx=c.getContext('2d',{willReadFrequently:true}),v=document.createElement('canvas');v.width=640;v.height=480;const vx=v.getContext('2d',{willReadFrequently:true});
+ const [fx,ft,fb]=F[name.slice(0,4)].map(z=>2*z),h=fb-ft,X=sm(.9),Y=sm(.9),TX=sm(.05),TY=sm(.05),fz=N('freeze'),NZ=Float32Array.from({length:1<<16},gs);
+ const rd=(await fetch(`/frames?name=${name}&start=${start}&n=${fz?1:n}`)).body.getReader();let buf=new Uint8ClampedArray(size),at=0,i=0,ms=0;
+ const step=()=>{const d=1/fps,m=N('move'),dx=m*h*(.12*X(d)+.01*TX(d)),dy=m*h*(.12*Y(d)+.01*TY(d));vx.drawImage(c,dx,dy);
+  if(N('noise')){const im=vx.getImageData(0,0,640,480),D=im.data;let u=Math.random()*65536|0;for(let j=0;j<D.length;j+=4){const z=N('noise')*NZ[u=(u+1)&65535];D[j]+=z;D[j+1]+=z;D[j+2]+=z}vx.putImageData(im,0,0)}
+  const a=performance.now();b.push(v,640,480,{x:fx+dx,y:(ft+fb)/2+dy,h},i/fps);
+  if(Math.floor(i/fps)!==Math.floor((i-1)/fps)&&i){const r=b.update();seen.push([(start+i)/fps,r,+b.quality.toFixed(3),b.seen,b.last.at(-1)])}ms+=performance.now()-a;i++};
+ for(;;){const {done,value}=await rd.read();if(done)break;let o=0;while(o<value.length){const m=Math.min(size-at,value.length-o);buf.set(value.subarray(o,o+m),at);at+=m;o+=m;if(at===size){at=0;cx.putImageData(new ImageData(buf,640,480),0,0);step()}}}
+ if(fz)while(i<n)step();
+ out.push({name,seen,ms:ms/i})}
+await fetch('/'+q.get('tag')+'_'+q.get('k')+'.json',{method:'POST',body:JSON.stringify(out)});
+</script>

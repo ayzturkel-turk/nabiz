@@ -58,6 +58,10 @@
   #detail { margin: 4px 0 0; font-weight: 600; min-height: 1.4em; }
   #wave { width: 100%; height: 44px; display: block; margin-top: 8px; }
 
+  #breathRow { margin: 6px 0 0; text-align: center; font-size: 17px; color: var(--muted); }
+  #breath { font-size: 24px; color: var(--ink); font-variant-numeric: tabular-nums; }
+  #breathNote { margin-left: 8px; font-size: 14px; }
+  [data-mode=finger] #breathRow { display: none; }
   #checks { display: grid; grid-template-columns: repeat(3, 1fr); margin: 10px 0 0; padding: 0; list-style: none; border-block: 1px solid var(--line); }
   #checks li { padding: 8px 4px; text-align: center; font-size: 13px; color: var(--muted); }
   #checks li + li { border-left: 1px solid var(--line); }
@@ -131,6 +135,7 @@
 <div class="read">
   <div class="number"><div id="bpm" class="none" aria-label="Nabız">--</div><span>atım/dk</span></div>
   <p id="detail"></p>
+  <p id="breathRow">Nefes <b id="breath">--</b> /dk <span id="breathNote"></span></p>
 </div>
 <canvas id="wave" aria-hidden="true"></canvas>
 <ul id="checks" aria-label="Ölçüm koşulları"></ul>
@@ -141,11 +146,12 @@
 <details id="diag"><summary>Teknik bilgi</summary><span id="note"></span></details>
 <small>Görüntü telefonundan çıkmaz, kaydedilmez. Tıbbi cihaz değildir.</small>
 
-<script src="pulse.js?v=7"></script>
-<script src="face.js?v=7"></script>
-<script src="heart.js?v=7"></script>
-<script src="sampler.js?v=7"></script>
-<script src="zoom.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="pulse.js?v=8"></script>
+<script src="face.js?v=8"></script>
+<script src="heart.js?v=8"></script>
+<script src="sampler.js?v=8"></script>
+<script src="zoom.js?v=8"></script>
+<script src="breath.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

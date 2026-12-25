@@ -4,8 +4,8 @@ const stage = $('stage'), video = $('video'), overlay = $('overlay'), wave = $('
 const { MIN_S, MIN_FACE_S, FS, analyze, Stabilizer, Follower } = Pulse;
 
 const STEPS = {
-  self: ['Kamera yüzünü görsün. Yakında olman gerekmez.', 'Işık yüzüne gelsin.', 'Canlı ölçer. Sakin durursan daha çabuk bulur.'],
-  other: ['Ölçeceğin kişiden izin al.', 'Kamerayı ona çevir. Yüzünü kendisi bulup yakınlaşır.', 'Yüzü görünür kalsın, bir iki metre idealdir.'],
+  self: ['Kamera yüzünü ve omuzlarını görsün.', 'Işık yüzüne gelsin.', 'Canlı ölçer. Sakin durursan daha çabuk bulur.'],
+  other: ['Ölçeceğin kişiden izin al.', 'Kamerayı ona çevir. Yüzünü kendisi bulup yakınlaşır.', 'Yüzü ve omuzları görünsün, bir iki metre idealdir.'],
   finger: ['Parmak ucunla arka kamerayı ve flaşı birlikte kapat.', 'Hafifçe dokun. Bastırınca kan çekilir.', 'Elini masaya koy, kıpırdamadan bekle.'],
 };
 const SMALL = 25;        // yüz videoda bu kadar pikselden kısaysa ölçüm zayıflar
@@ -21,6 +21,7 @@ const faceReady = loadFaceModel().then((m) => { faceModel = m; }).catch((e) => c
 let heart = null;        // nabız modeli yüklenene kadar null; yüklenemezse yalnız renk yöntemiyle ölçülür
 const heartReady = loadHeartModel().then((m) => { heart = m; }).catch((e) => console.warn('Nabız modeli yüklenemedi:', e));
 let run = null;          // süren ölçümün tüm durumu; null = durdu
+const breath = new Breath();
 const work = document.createElement('canvas');
 const wctx = work.getContext('2d', { willReadFrequently: true });
 
@@ -97,7 +98,7 @@ async function start() {
 }
 
 function stop(message) {
-  const { stream, lock, last } = run;
+  const { stream, lock, last, lastBreath } = run;
   run = null;
   close(stream);
   lock?.release();
@@ -108,6 +109,7 @@ function stop(message) {
   setState(last ? 'done' : 'idle');
   showBpm(last);
   setText($('detail'), last ? 'Son ölçüm' : '');
+  showBreath(lastBreath, lastBreath ? 'Son ölçüm' : 'Ölçülemedi');
   setText($('status'), message || (last ? meaning(last) : 'Ölçüm tamamlanmadı.'));
   setBusy(false);
 }
@@ -123,7 +125,7 @@ function newRun(stream, torch) {
   return {
     stream, torch, last: null, lock: null, scale: 0, seenAt: 0,
     samples: [], stable: mode === 'face' ? new Follower() : new Stabilizer(), est: null, shown: null, ticks: 0, lastTick: 0,
-    lum: 0, share: 0, speed: 0, ok: true, side: 1, back: 1, tune: null, zoom: null, size: 0, unit: 0, jump: null, lostAt: null,
+    lum: 0, share: 0, speed: 0, ok: true, side: 1, back: 1, tune: null, breath: null, lastBreath: null, zoom: null, size: 0, unit: 0, jump: null, lostAt: null,
   };
 }
 
@@ -139,6 +141,7 @@ function layout() {
   run.stable = mode === 'face' ? new Follower() : new Stabilizer();
   run.samples = [];
   run.zoom = null;
+  breath.reset();
 }
 
 function onFrame(now, meta) {
@@ -181,6 +184,7 @@ function onFrame(now, meta) {
     if (++run.ticks % 2 === 0) {
       run.shown = run.stable.update(run.est);
       if (run.shown) run.last = run.shown;
+      if (mode === 'face') { run.breath = breath.update(); if (run.breath) run.lastBreath = run.breath; }
     }
     render();
   }
@@ -193,7 +197,7 @@ function track(got, part, t) {
     run.outline = run.at = null;
     run.lostAt ??= t;
     // Yüz uzun süre yoksa dönen başka biri olabilir: eski kişinin nabzını ona taşıma
-    if (t - run.lostAt > 3 && run.samples.some((x) => x.ok)) { run.samples.length = 0; run.stable = new Follower(); run.est = run.shown = null; heart?.restart(); }
+    if (t - run.lostAt > 3 && run.samples.some((x) => x.ok)) { run.samples.length = 0; run.stable = new Follower(); run.est = run.shown = null; heart?.restart(); breath.reset(); }
     z.update(null);
     return;
   }
@@ -211,7 +215,9 @@ function track(got, part, t) {
   if (run.jump?.moved) run.jump.gap = run.jump.last.map((v, i) => v - m[3 + i]);
   const gap = run.jump?.gap || [0, 0, 0];
   for (let i = 0; i < 3; i++) m[3 + i] += gap[i];
-  const moved = z.update({ x: (Math.min(...xs) + Math.max(...xs)) / 2, y: top + h / 2, h });
+  const face = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: top + h / 2, h };
+  breath.push(video, video.videoWidth, video.videoHeight, face, t);
+  const moved = z.update(face);
   run.jump = { gap, last: m.slice(3, 6), moved };
 }
 
@@ -258,6 +264,11 @@ function showBpm(v, guess = false) {
   setText($('bpm'), v ? (guess ? '~' : '') + Math.round(v) : '--');
   $('bpm').classList.toggle('none', !v);
   $('bpm').classList.toggle('guess', !!v && guess);
+}
+
+function showBreath(rate, note) {
+  setText($('breath'), rate ? String(Math.round(rate)) : '--');
+  setText($('breathNote'), note);
 }
 
 function setText(el, text) { if (el.textContent !== text) el.textContent = text; } // ekran okuyucuyu boşuna konuşturma
@@ -309,13 +320,17 @@ function render() {
   setText($('status'), msg);
   showBpm(run.shown || guess, !run.shown);
   setText($('detail'), run.shown ? (sure > (face ? 0.95 : 0.75) ? 'Güven: yüksek' : 'Güven: orta') : guess ? 'Tahmin, kesin değil' : 'Ölçülüyor');
+  if (face) {
+    const wait = Math.ceil(Breath.FIRST_S + 3 - breath.seconds);
+    showBreath(run.breath, run.breath ? 'Canlı' : !run.ok ? '' : breath.seen < 4 ? 'Omuzları da kareye al' : wait > 0 ? `${wait} sn` : 'Aranıyor');
+  }
   // Halka: ilk yarısı gereken süre, ikinci yarısı sinyalin gücü
   const fill = run.shown ? 100 : 45 * Math.min(1, clean / wait) + 45 * sure;
   $('fill').style.strokeDasharray = `${fill.toFixed(0)} 100`;
   const fps = s.length > 1 ? (s.length - 1) / (s[s.length - 1].t - s[0].t) : 0;
   $('note').textContent = `${face ? (other ? 'karşıdaki' : 'yüz') : 'parmak'}, ${fps.toFixed(0)} kare/sn, ışık ${run.lum.toFixed(0)}, `
     + `${face ? `yüz ${run.size.toFixed(0)} px` : `kapsama %${(run.share * 100).toFixed(0)}`}, hareket ${run.speed.toFixed(1)}, sinyal %${e ? (sure * 100).toFixed(0) : '-'}, aday ${e ? Math.round((face ? run.stable.guess : e.bpm) || 0) || '-' : '-'}`
-    + (face ? `, model ${faceModel ? 'var' : 'YOK'}/${heart ? 'var' : 'YOK'}, kamera kilidi ${run.tune?.state || 'yok'}, ` : `, flaş ${run.torch ? 'açık' : 'yok'}, `) + `${video.videoWidth}×${video.videoHeight}`;
+    + (face ? `, nefes ${breath.seen || 0}/32 %${(breath.quality * 100).toFixed(0)}, model ${faceModel ? 'var' : 'YOK'}/${heart ? 'var' : 'YOK'}, kamera kilidi ${run.tune?.state || 'yok'}, ` : `, flaş ${run.torch ? 'açık' : 'yok'}, `) + `${video.videoWidth}×${video.videoHeight}`;
 }
 
 // Ölçülen dalganın t anındaki değeri, yaklaşık -1..1
