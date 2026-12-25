@@ -21,6 +21,8 @@
   const EVIDENCE = 0.3;     // yüz: ardışık pencereler ve gürültü benzediği için kanıt tam sayılmaz
   const SURE = 0.8;         // yüz: üst üste 3 sn bu olasılığın üstündeyse sayı gösterilir
   const LIGHT = 0.4;        // yüz: arka plan ışığı %0,4'ten az oynuyorsa ışık sabit sayılır
+  const SUB_POWER = 0.6;    // parmak: yarı/üçte bir frekanstaki dalga en az bu kadar güçlüyse asıl nabız odur
+  const SUB_RISE = 3;       // ve çevresinden en az bu kat yüksekse
   const NEED = 3;           // son 5 tahminden kaçı uyuşmalı
   const HOLD_S = 6;         // kabul edilen sayı bozulmada kaç sn ekranda kalır
 
@@ -183,38 +185,40 @@
     return out;
   }
 
-  // drifting: sinyalde yavaş kayma varsa (parmak basıncı) enerjisi frekansın karesiyle
-  // azalır ve bandın altında sahte tepe yapar; f³ ile çarpmak bunu bastırır.
-  function estimate(sig, drifting = false) {
-    const power = spectrum(sig);
+  // Parmak: yavaş kayma (basınç) düşük frekansta büyüktür, f³ ile çarpmak onu bastırır. Ama her atım parmakta
+  // bir büyük, bir iki de küçük dalga yapar; f³ küçükleri de büyütür ve nabız 2-3 katı görünebilir. Bu yüzden
+  // tepenin yarısında ve üçte birinde, çevresinden belirgin yükselen bir dalga varsa asıl nabız odur.
+  function estimate(sig) {
+    const raw = spectrum(sig), freq = (k) => MIN_BPM + k * STEP_BPM;
+    const power = raw.map((p, k) => p * (freq(k) / 100) ** 3);
     let peak = 0, total = 0;
     for (let k = 0; k < power.length; k++) {
-      if (drifting) power[k] *= ((MIN_BPM + k * STEP_BPM) / 100) ** 3;
       total += power[k];
       if (power[k] > power[peak]) peak = k;
     }
-    // f³ harmonikleri de büyütür: yarı frekansta belirgin tepe varsa asıl nabız odur.
-    if (drifting) {
-      const mid = Math.round(((MIN_BPM + peak * STEP_BPM) / 2 - MIN_BPM) / STEP_BPM);
-      let sub = Math.max(1, mid - 5);
-      for (let k = sub; k <= mid + 5; k++) if (power[k] > power[sub]) sub = k;
-      const isPeak = power[sub] > power[sub - 1] && power[sub] > power[sub + 1];
-      if (mid > 0 && isPeak && power[sub] > 0.2 * power[peak]) peak = sub;
+    const first = peak;
+    for (const n of [2, 3]) {
+      const mid = freq(first) / n;
+      if (mid < MIN_BPM + 2) break;
+      const lo = Math.max(1, Math.round((mid * 0.92 - MIN_BPM) / STEP_BPM)), hi = Math.round((mid * 1.08 - MIN_BPM) / STEP_BPM);
+      let sub = lo;
+      for (let k = lo; k <= hi; k++) if (power[k] > power[sub]) sub = k;
+      const isPeak = power[sub] > power[sub - 1] && power[sub] >= power[sub + 1];
+      const around = median(Array.from(power.slice(Math.max(0, sub - 40), sub + 41))); // ±20 atım/dk
+      if (isPeak && raw[sub] > SUB_POWER * raw[first] && power[sub] > SUB_RISE * around) peak = sub;
     }
     // Tepe bandın en ucundaysa bu nabız değil, bant dışından sızan yavaş harekettir.
-    if (!(total > 1e-12) || peak === 0 || peak === power.length - 1) {
-      return { bpm: 0, quality: 0, sig };
-    }
+    if (!(total > 1e-12) || peak === 0 || peak === power.length - 1) return { bpm: 0, quality: 0, sig };
     const a = power[peak - 1], c = power[peak + 1];
-    const bpm = MIN_BPM + STEP_BPM * (peak + 0.5 * (a - c) / (a - 2 * power[peak] + c || 1));
+    const bpm = freq(peak) + STEP_BPM * 0.5 * (a - c) / (a - 2 * power[peak] + c || 1);
 
-    // Kalite: enerjinin ne kadarı tepede ve ilk harmoniğinde toplanmış?
+    // Kalite: enerjinin ne kadarı nabızda ve onun 2., 3. dalgasında toplanmış?
     // (Nabız solukla birkaç atım oynar, tepe o kadar genişler.)
     const half = Math.max(6, 1.5 * 60 * FS / sig.length);
     let near = 0;
     for (let k = 0; k < power.length; k++) {
-      const f = MIN_BPM + k * STEP_BPM;
-      if (Math.abs(f - bpm) <= half || Math.abs(f - 2 * bpm) <= half) near += power[k];
+      const f = freq(k);
+      if (Math.abs(f - bpm) <= half || Math.abs(f - 2 * bpm) <= half || peak !== first && Math.abs(f - 3 * bpm) <= half) near += power[k];
     }
     return { bpm, quality: near / total, sig };
   }
@@ -247,7 +251,7 @@
   // Yüz modunun nabız takibi. Nabız bir anda zıplamaz: her saniyenin kanıtı öncekilerin üstüne eklenir.
   // quality = "nabız, gösterilen sayının ±5'inde" olasılığı. Saniyede bir çağrılır.
   class Follower {
-    constructor() { this.p = null; this.sure = 0; this.bpm = null; this.quality = 0; this.held = false; }
+    constructor() { this.p = null; this.sure = 0; this.bpm = null; this.quality = 0; this.guess = 0; this.held = false; }
     update(est) {
       if (!est) return null;
       const n = est.likelihood.length, first = !this.p;
@@ -270,6 +274,7 @@
         if (mass > best) { best = mass; bpm = mean / mass; }
       }
       this.quality = best;
+      this.guess = bpm; // yalnız tanı satırı için: henüz doğrulanmamış aday
       this.sure = best >= SURE ? this.sure + 1 : 0;
       if (this.sure >= 3 || (this.bpm !== null && best >= SURE - 0.25)) this.bpm = bpm;
       else this.bpm = null;
@@ -297,7 +302,7 @@
     let best;
     // Flaş altında kırmızı kanal doyabilir; hangi renk daha temizse onu kullan.
     for (const color of [0, 1, 2]) {
-      const e = estimate(combine(data, PIECE.finger, (ch, s, L, p) => fingerPiece(ch, s, L, p, color), false), true);
+      const e = estimate(combine(data, PIECE.finger, (ch, s, L, p) => fingerPiece(ch, s, L, p, color), false));
       if (!best || e.quality > best.quality) best = e;
     }
     return { bpm: best.bpm, quality: best.quality, clean: best.quality >= minQuality(seconds), wave: bandpass(best.sig), t0: recent[0].t };

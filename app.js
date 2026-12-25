@@ -197,7 +197,7 @@ function render() {
     : run.last ? `Son ölçüm ${Math.round(run.last)}` : 'Ölçülüyor');
   const fps = s.length > 1 ? (s.length - 1) / (s[s.length - 1].t - s[0].t) : 0;
   $('note').textContent = `Tanı: ${mode === 'face' ? 'yüz' : 'parmak'}, ${fps.toFixed(0)} kare/sn, ışık ${run.lum.toFixed(0)}, `
-    + `kapsama %${(run.share * 100).toFixed(0)}, hareket ${run.speed.toFixed(1)}, sinyal %${e ? (sure * 100).toFixed(0) : '-'}`
+    + `kapsama %${(run.share * 100).toFixed(0)}, hareket ${run.speed.toFixed(1)}, sinyal %${e ? (sure * 100).toFixed(0) : '-'}, aday ${e ? Math.round((mode === 'face' ? run.stable.guess : e.bpm) || 0) || '-' : '-'}`
     + (mode === 'face' ? `, yüz modeli ${faceModel ? 'var' : 'YOK'}, ` : `, flaş ${run.torch ? 'açık' : 'yok'}, `) + `${video.videoWidth}×${video.videoHeight}`;
 }
 

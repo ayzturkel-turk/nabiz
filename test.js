@@ -38,14 +38,14 @@ function face({ bpm, seconds = 40, amp = 0.004, noise = 0.0008, light = 0.02, wa
 }
 
 // Sahte parmak: kırmızı parlak, yeşil/mavi çok karanlık, yavaş basınç kayması
-function finger({ bpm, amp = 0.015, harmonic = 0.4, seed = 1, red = 210 }) {
+function finger({ bpm, amp = 0.015, harmonic = 0.4, third = 0, seed = 1, red = 210 }) {
   const rand = rng(seed);
   let drift = 0;
   return Array.from({ length: 1200 }, (_, i) => {
     const t = i / 30 + (rand() - 0.5) * 0.008;
     const ph = 2 * Math.PI * bpm / 60 * t;
     drift = drift * 0.98 + (rand() - 0.5) * 0.004;
-    const k = 1 - amp * (Math.sin(ph) + harmonic * Math.sin(2 * ph + 1)) + drift + 0.05 * Math.sin(0.5 * t);
+    const k = 1 - amp * (Math.sin(ph) + harmonic * Math.sin(2 * ph + 1) + third * Math.sin(3 * ph + 2)) + drift + 0.05 * Math.sin(0.5 * t);
     const n = () => (rand() - 0.5) * 0.1;
     return { t, c: [Math.min(255, red * k + n()), 28 * k + n(), 15 * k + n()] };
   });
@@ -87,6 +87,11 @@ for (const [bpm, red] of [[52, 210], [75, 400], [140, 210]]) {
 }
 test('parmak: güçlü harmonik nabzı ikiye katlamaz',
   () => expectBpm(session(finger({ bpm: 66, harmonic: 0.7 }), 'finger'), 66));
+// Gerçek parmak kayıtlarında görülen dalga: küçük dalgalar büyük, f³ sonrası 3. dalga asıl nabzı geçiyor
+for (const bpm of [57, 78]) {
+  test(`parmak: ${bpm} atım/dk, belirgin küçük dalgalarla 2-3 katı görünmez`,
+    () => expectBpm(session(finger({ bpm, harmonic: 0.6, third: 0.5 }), 'finger'), bpm));
+}
 test('parmak: nabız yoksa sayı uydurmaz', () => expectSilence((seed) => finger({ bpm: 70, amp: 0, seed }), 'finger'));
 
 test('yüz: nabız değişince takip eder', () => {
