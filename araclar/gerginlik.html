@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><base href=""><body><script type="module">
+// real.html?app=old|new&k=0&n=5&sec=40&tag=...  — uygulamayı gerçek video kareleriyle sürer
+const q=new URLSearchParams(location.search),app=q.get('app'),sec=+(q.get('sec')||40),from=+(q.get('from')||20);
+const post=(n,d)=>fetch('/'+n,{method:'POST',body:typeof d==='string'?d:JSON.stringify(d)});
+const id=q.get('tag')+'_'+q.get('k');
+try{
+const page=new DOMParser().parseFromString(await(await fetch(`/${app}/index.html`)).text(),'text/html');
+document.head.append(...page.querySelectorAll('style'));
+const files=[...page.querySelectorAll('script')].map(s=>s.getAttribute('src'));page.querySelectorAll('script').forEach(s=>s.remove());
+document.querySelector('base').href=`/${app}/`;
+document.body.append(...page.body.childNodes);
+for(const s of files)await new Promise(ok=>{const e=document.createElement('script');e.src=s;e.onload=ok;document.body.append(e)});
+const X0=(s)=>(0,eval)(s);let PEND=0;if(app==='new'){await X0('faceReady');await X0('heartReady');const H=X0('heart'),p0=H.push;H.push=(a,t,d)=>{PEND++;p0(a,t,v=>{d(v);PEND--})}}
+const {FaceLandmarker}=await import('/new/vendor/vision_bundle.mjs');
+const fl=await FaceLandmarker.createFromOptions({wasmLoaderPath:'/new/vendor/vision_wasm_internal.js',wasmBinaryPath:'/new/vendor/vision_wasm_internal.wasm'},{baseOptions:{modelAssetPath:'/new/vendor/face_landmarker.task',delegate:'CPU'},runningMode:'IMAGE',numFaces:1,minFaceDetectionConfidence:.3});
+const gt=await(await fetch('/gt.json')).json();const only=q.get('only');const names=Object.keys(gt).filter(x=>!only||new RegExp('^('+only+')').test(x)).filter((_,i)=>i%+q.get('n')===+q.get('k'));
+const FAR=+(q.get('far')||0),MV=+(q.get('move')||0),gs=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.2832*Math.random()),NZ=Float32Array.from({length:1<<18},gs),sm=tau=>{let v=gs(),y=0;return dt=>{const a=Math.exp(-dt/tau);v=v*a+gs()*Math.sqrt(1-a*a);return y+=(v-y)*Math.min(1,dt/(tau*.4))}},A={x:sm(.9),y:sm(.9)}; // far: yüzün 720×1280 videodaki boyu (px), move: kamera salınımı
+const X=(s)=>(0,eval)(s);
+const out=[];
+for(const name of names){try{
+ const fps=gt[name].fps,start=Math.round(from*fps),n=Math.round(sec*fps),size=640*480*4;
+ const c=new OffscreenCanvas(640,480),cx=c.getContext('2d',{willReadFrequently:true});
+ const res=await fetch(`/frames?name=${name}&start=${start}&n=${n}`),rd=res.body.getReader();
+ let buf=new Uint8ClampedArray(size),at=0,i=0,box=null;const seen=[],LK=[];let ms=0;window.LASTLOOK=null;{const P=Sampler.prototype;if(!P.w){P.w=1;const f=P.readFace;P.readFace=function(...a){const r=f.apply(this,a);window.LASTLOOK=r.look||null;return r}}}
+ const work=X('work'),wctx=X('wctx'),video=X('video');
+ X('run=null');X("setMode('face')");X('run=newRun(null,false)');X('layout()');
+ Object.defineProperty(video,'videoWidth',{get:()=>box?box.w:640,configurable:true});Object.defineProperty(video,'videoHeight',{get:()=>box?box.h:480,configurable:true});
+ video.requestVideoFrameCallback=()=>0;
+ const orig=CanvasRenderingContext2D.prototype.drawImage;
+ const view=document.createElement('canvas');window.TEST_FRAME=view;const vx=view.getContext('2d',{willReadFrequently:true});
+ wctx.drawImage=(_,...a)=>orig.call(wctx,view,...a);if(app==='new'){const B=X('breath'),p=Object.getPrototypeOf(B).push;B.push=function(_,...a){return p.call(this,view,...a)}}
+ const frame=async()=>{
+  cx.putImageData(new ImageData(buf,640,480),0,0);
+  if(!box){const r=fl.detect(c).faceLandmarks[0];if(!r){i++;if(i>150){out.push({name,err:'yüz yok'});return false}return true}
+   const xs=r.map(p=>p.x*640),ys=r.map(p=>p.y*480),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+   // selfie gibi: yüz, dikey karenin ortasında ve yüksekliğinin ~%62'si
+   const h=(y1-y0)/.62,w=h*.75;box={w:360,h:480,sx:(x0+x1)/2-w/2,sy:(y0+y1)/2-h*.52,sw:w,sh:h};view.width=FAR?720:360;view.height=FAR?1280:480;if(FAR){box.w=720;box.h=1280;const sc=FAR/(y1-y0);box.sc=sc;box.px=360-(x0+x1)/2*sc;box.py=430-(y0+y1)/2*sc;box.F=(y1-y0)*sc}out.push({name,face:Math.round(y1-y0)+'px'})}
+  if(!FAR){vx.fillStyle='#888';vx.fillRect(0,0,360,480);vx.drawImage(c,box.sx,box.sy,box.sw,box.sh,0,0,360,480)}
+  else{const d=1/fps,dx=MV*box.F*.12*A.x(d),dy=MV*box.F*.12*A.y(d);vx.imageSmoothingQuality='high';vx.fillStyle='#8f8a80';vx.fillRect(0,0,720,1280);vx.fillStyle='#5d6a70';for(let q=0;q<8;q++)vx.fillRect(q*170+dx-200,(q*330)%1200+dy,60,240);vx.drawImage(c,box.px+dx,box.py+dy,640*box.sc,480*box.sc);
+   const nx=Math.max(0,Math.round(470+dx-box.F)),ny=Math.max(0,Math.round(430+dy-box.F)),nw=Math.min(720-nx,Math.round(2*box.F)),nh=Math.round(2*box.F),im=vx.getImageData(nx,ny,nw,nh),D=im.data;let u=(Math.random()*262143)|0;for(let j=0;j<D.length;j+=4)for(let e=0;e<3;e++)D[j+e]=D[j+e]+2.5*NZ[u=(u+1)&262143];vx.putImageData(im,nx,ny)}
+  const t=100+i/fps,a=performance.now();
+  X('onFrame')(t*1000,{captureTime:t*1000,mediaTime:t});ms+=performance.now()-a;while(PEND)await new Promise(r=>setTimeout(r));
+  if(i&&Math.floor(i/fps)!==Math.floor((i-1)/fps)){const run=X('run');seen.push([document.getElementById('bpm').textContent,run.est?+(run.est.bpm||run.stable.bpm||0).toFixed(1):0,run.est?+(run.est.quality??run.stable.quality).toFixed(2):0,start+i,document.getElementById('status').textContent.slice(0,40),document.getElementById('breath')?.textContent])}
+  {const l=X('LASTLOOK');LK.push(l?[+(i/fps).toFixed(3),...['blink','brow','lips','jaw','yaw','pitch'].map(k=>+l[k].toFixed(3))]:null)}
+  i++;return true};
+ let go=true;
+ while(go){const {done,value}=await rd.read();if(done)break;let o=0;while(o<value.length&&go){const m=Math.min(size-at,value.length-o);buf.set(value.subarray(o,o+m),at);at+=m;o+=m;if(at===size){at=0;go=await frame()}}}
+ X('run=null');if(window.DUMP)window.DUMP(name);
+ Object.assign(out.find(x=>x.name===name),{seen,look:LK,ms:ms/i,model:!!(app==='new'&&X('faceModel'))});
+}catch(e){X('run=null');out.push({name,err:String(e.stack||e)})}}
+await post(id+'.json',out);
+}catch(e){await post(id+'.json',JSON.stringify([{name:'HATA',err:String(e.stack||e)}]))}
+</script></body>

@@ -82,6 +82,7 @@
       return {
         c, ok: true, lum, share: h / this.H, tile: this.tile(data, this.shape.map((_, i) => at(i))),
         m: [x, y, Math.sqrt(Math.abs(A[0] * A[4] - A[1] * A[3])) * 100, ...light],
+        look: look(raw, this.W / this.H),
         side: Math.max(left, right) / (Math.min(left, right) + 1), back: Math.exp(light[1] / 100) / (lum + 1),
       };
     }
@@ -232,6 +233,16 @@
       }
       this.speed = Math.hypot(this.oval.x - before.x, this.oval.y - before.y);
     }
+  }
+
+  // Gerginlik ölçümü için yüzün hâli: göz kapağı, kaş çatma, dudak sıkma, ağız açıklığı (0..1) ve başın dönüşü.
+  // Dönüş, burnun kulaklara ve alın-çeneye göre yeridir (yüz boyunun %'si); kameranın kaymasından etkilenmez.
+  function look(p, aspect) {
+    const b = p.blend || {}, two = (n) => ((b[n + 'Left'] || 0) + (b[n + 'Right'] || 0)) / 2, h = p[152].y - p[10].y || 1;
+    return {
+      blink: two('eyeBlink'), brow: two('browDown'), lips: two('mouthPress'), jaw: b.jawOpen || 0,
+      yaw: (p[4].x - (p[234].x + p[454].x) / 2) * aspect / h * 100, pitch: (p[4].y - (p[10].y + p[152].y) / 2) / h * 100,
+    };
   }
 
   // [a b c; b d e; c e f] · x = y

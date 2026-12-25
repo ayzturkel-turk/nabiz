@@ -46,7 +46,7 @@
   #ring .track { stroke: var(--line); }
   #ring .fill { stroke: var(--blood); stroke-dasharray: 0 100; transition: stroke-dasharray .5s linear; }
 
-  [data-mode=face][data-state=live] .frame { height: min(32svh, 340px); }
+  [data-mode=face][data-state=live] .frame { height: min(28svh, 320px); }
   [data-mode=finger][data-state=live] .frame { height: min(30svh, 280px); }
 
   .read { margin-top: 14px; text-align: center; }
@@ -62,6 +62,17 @@
   #breath { font-size: 24px; color: var(--ink); font-variant-numeric: tabular-nums; }
   #breathNote { margin-left: 8px; font-size: 14px; }
   [data-mode=finger] #breathRow { display: none; }
+  #tension { display: none; align-items: center; justify-content: center; gap: 10px; min-height: 44px; font-size: 15px; color: var(--muted); }
+  [data-mode=face][data-state=live] #tension { display: flex; }
+  #tension p { margin: 0; }
+  #level { color: var(--ink); }
+  #tension[data-level="0"] #level { color: var(--good); }
+  #tension[data-level="1"] #level { color: var(--warn); }
+  #tension[data-level="2"] #level { color: var(--blood); }
+  #why { display: block; }
+  #why:empty { display: none; }
+  #calm { flex: none; min-height: 44px; padding: 0 12px; background: none; color: var(--muted); font-size: 14px; text-decoration: underline; }
+  #calm[hidden] { display: none; }
   #checks { display: grid; grid-template-columns: repeat(3, 1fr); margin: 10px 0 0; padding: 0; list-style: none; border-block: 1px solid var(--line); }
   #checks li { padding: 8px 4px; text-align: center; font-size: 13px; color: var(--muted); }
   #checks li + li { border-left: 1px solid var(--line); }
@@ -89,6 +100,7 @@
     .frame { margin-top: 12px; height: 38svh; }
     [data-mode][data-state=live] .frame { height: 26svh; }
     #wave { height: 26px; margin-top: 4px; }
+    [data-mode=face] #wave { display: none; }
     #bpm { font-size: 52px; }
     .read { margin-top: 8px; }
     #checks li { padding: 5px 4px; }
@@ -137,6 +149,7 @@
   <p id="detail"></p>
   <p id="breathRow">Nefes <b id="breath">--</b> /dk <span id="breathNote"></span></p>
 </div>
+<div id="tension"><p>Gerginlik <b id="level"></b> <span id="why"></span></p><button id="calm" hidden>Baştan öğren</button></div>
 <canvas id="wave" aria-hidden="true"></canvas>
 <ul id="checks" aria-label="Ölçüm koşulları"></ul>
 <ol id="steps"></ol>
@@ -146,12 +159,13 @@
 <details id="diag"><summary>Teknik bilgi</summary><span id="note"></span></details>
 <small>Görüntü telefonundan çıkmaz, kaydedilmez. Tıbbi cihaz değildir.</small>
 
-<script src="pulse.js?v=8"></script>
-<script src="face.js?v=8"></script>
-<script src="heart.js?v=8"></script>
-<script src="sampler.js?v=8"></script>
-<script src="zoom.js?v=8"></script>
-<script src="breath.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="pulse.js?v=9"></script>
+<script src="face.js?v=9"></script>
+<script src="heart.js?v=9"></script>
+<script src="sampler.js?v=9"></script>
+<script src="zoom.js?v=9"></script>
+<script src="breath.js?v=9"></script>
+<script src="tension.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
