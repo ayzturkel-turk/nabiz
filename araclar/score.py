@@ -12,7 +12,7 @@ for f in sorted(glob.glob(f'{W}/out/{tag}_*.json')):
     for r in json.load(open(f)):
         if 'seen' not in r: print(r.get('name'),r.get('err'));continue
         g=gt[r['name']];x=np.array(g['ppg']);fps=g['fps'];good=bad=0;first=None;raw=[];vals=[]
-        for j,(v,b,q,i,m) in enumerate(r['seen']):
+        for j,(v,b,q,i,m,*_) in enumerate(r['seen']):
             true=hr(x[max(0,i-int(15*fps)):i],fps)
             if b: raw.append(abs(b-true)<=6);RE.append((q,abs(b-true)<=6))
             if v[0]=='~': soft.append(abs(float(v[1:])-true)<=6)

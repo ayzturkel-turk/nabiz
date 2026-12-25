@@ -322,7 +322,7 @@ function render() {
   setText($('detail'), run.shown ? (sure > (face ? 0.95 : 0.75) ? 'Güven: yüksek' : 'Güven: orta') : guess ? 'Tahmin, kesin değil' : 'Ölçülüyor');
   if (face) {
     const wait = Math.ceil(Breath.FIRST_S + 3 - breath.seconds);
-    showBreath(run.breath, run.breath ? 'Canlı' : !run.ok ? '' : breath.seen < 4 ? 'Omuzları da kareye al' : wait > 0 ? `${wait} sn` : 'Aranıyor');
+    showBreath(run.breath, run.breath ? 'Canlı' : !run.ok ? '' : breath.seen < 8 ? 'Omuzları da kareye al' : wait > 0 ? `${wait} sn` : 'Aranıyor');
   }
   // Halka: ilk yarısı gereken süre, ikinci yarısı sinyalin gücü
   const fill = run.shown ? 100 : 45 * Math.min(1, clean / wait) + 45 * sure;

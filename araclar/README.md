@@ -41,3 +41,19 @@ Uzaklık: `real.html?...&far=40&move=1` yüzü 720×1280'lik videoda 40 px boya 
 | 25 px | 6/8 | 93/2 |
 | 70 px, kamera oynarken | 6/8 | 110/2 |
 | 40 px, kamera oynarken | 5/8 | 74/0 |
+
+## Nefes (breath.js)
+
+`nefes_ref.py RAW WORK` parmak kaydından referans nefes hızını çıkarır (en az iki iz anlaşınca), `nefes.html` breath.js'i videoyla
+sürer (yüz yeri elle verilmiş), `nefes_puan.py WORK etiket` puanlar. 16 kişi, 70 sn; doğru = referansa ±2/dk:
+
+| koşul | sayı gören kişi | referanslı sn doğru/yanlış |
+|---|---|---|
+| sabit kamera | 14/16 | 374/31 |
+| sert sallantı + gürültü (`move=1&noise=2`) | 8/16 | 155/25 |
+| nefessiz (tek kare dondurulmuş, sallantılı) | 1/16, 10 sn | - |
+
+İlk sayı genelde 17-30 sn'de. Eşik (`SURE`) ve referans aynı 16 kişide seçildi; bağımsız kişilerde sonuç biraz düşük olabilir.
+Referans solunum kemeri değil, nabız kaydından dolaylı hesaptır.
+Denenip alınmayanlar (nabız, 10 sn'lik pencerede doğru tepe, normal/titrek/hareket/konuşma): ham model %91/38/44/72; yüz karesini arka plan
+ışığına bölmek %51/34/22/41; aynalanmış ikinci çalıştırma %90/39/43/76; dalgadan hareketi çıkarmak %92/43/43/74 (fark tesadüf düzeyinde).

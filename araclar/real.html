@@ -28,7 +28,7 @@ for(const name of names){try{
  video.requestVideoFrameCallback=()=>0;
  const orig=CanvasRenderingContext2D.prototype.drawImage;
  const view=document.createElement('canvas');window.TEST_FRAME=view;const vx=view.getContext('2d',{willReadFrequently:true});
- wctx.drawImage=(_,...a)=>orig.call(wctx,view,...a);
+ wctx.drawImage=(_,...a)=>orig.call(wctx,view,...a);if(app==='new'){const B=X('breath'),p=Object.getPrototypeOf(B).push;B.push=function(_,...a){return p.call(this,view,...a)}}
  const frame=async()=>{
   cx.putImageData(new ImageData(buf,640,480),0,0);
   if(!box){const r=fl.detect(c).faceLandmarks[0];if(!r){i++;if(i>150){out.push({name,err:'yüz yok'});return false}return true}
@@ -40,7 +40,7 @@ for(const name of names){try{
    const nx=Math.max(0,Math.round(470+dx-box.F)),ny=Math.max(0,Math.round(430+dy-box.F)),nw=Math.min(720-nx,Math.round(2*box.F)),nh=Math.round(2*box.F),im=vx.getImageData(nx,ny,nw,nh),D=im.data;let u=(Math.random()*262143)|0;for(let j=0;j<D.length;j+=4)for(let e=0;e<3;e++)D[j+e]=D[j+e]+2.5*NZ[u=(u+1)&262143];vx.putImageData(im,nx,ny)}
   const t=100+i/fps,a=performance.now();
   X('onFrame')(t*1000,{captureTime:t*1000,mediaTime:t});ms+=performance.now()-a;while(PEND)await new Promise(r=>setTimeout(r));
-  if(i&&Math.floor(i/fps)!==Math.floor((i-1)/fps)){const run=X('run');seen.push([document.getElementById('bpm').textContent,run.est?+(run.est.bpm||run.stable.bpm||0).toFixed(1):0,run.est?+(run.est.quality??run.stable.quality).toFixed(2):0,start+i,document.getElementById('status').textContent.slice(0,40)])}
+  if(i&&Math.floor(i/fps)!==Math.floor((i-1)/fps)){const run=X('run');seen.push([document.getElementById('bpm').textContent,run.est?+(run.est.bpm||run.stable.bpm||0).toFixed(1):0,run.est?+(run.est.quality??run.stable.quality).toFixed(2):0,start+i,document.getElementById('status').textContent.slice(0,40),document.getElementById('breath')?.textContent])}
   i++;return true};
  let go=true;
  while(go){const {done,value}=await rd.read();if(done)break;let o=0;while(o<value.length&&go){const m=Math.min(size-at,value.length-o);buf.set(value.subarray(o,o+m),at);at+=m;o+=m;if(at===size){at=0;go=await frame()}}}

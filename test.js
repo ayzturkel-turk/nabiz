@@ -139,12 +139,12 @@ function chest({ rate, seconds = 25, amp = 0.5, sway = 3, noise = 0.03, seed = 1
 for (const rate of [12, 18, 27]) {
   test(`nefes: ${rate}/dk, kamera sallanırken`, () => {
     const e = Breath.analyze(chest({ rate }));
-    assert(e && Math.abs(e.rate - rate) <= 1 && e.quality > 0.45, JSON.stringify(e));
+    assert(e && Math.abs(e.rate - rate) <= 1 && e.quality > 0.35, JSON.stringify(e));
   });
 }
 test('nefes: yoksa sayı uydurmaz', () => {
   let bad = 0;
-  for (let seed = 1; seed <= 30; seed++) bad += Breath.analyze(chest({ rate: 15, amp: 0, seed })).quality >= 0.45;
+  for (let seed = 1; seed <= 30; seed++) bad += Breath.analyze(chest({ rate: 15, amp: 0, seed })).quality >= 0.35;
   assert(bad <= 1, `${bad}/30`);
 });
 test('nefes: göğüs görünmüyorsa ya da süre kısaysa null', () => {
