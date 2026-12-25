@@ -22,6 +22,7 @@ let heart = null;        // nabız modeli yüklenene kadar null; yüklenemezse y
 const heartReady = loadHeartModel().then((m) => { heart = m; }).catch((e) => console.warn('Nabız modeli yüklenemedi:', e));
 let run = null;          // süren ölçümün tüm durumu; null = durdu
 const breath = new Breath();
+const tension = new Tension();
 const work = document.createElement('canvas');
 const wctx = work.getContext('2d', { willReadFrequently: true });
 
@@ -142,6 +143,7 @@ function layout() {
   run.samples = [];
   run.zoom = null;
   breath.reset();
+  tension.reset();
 }
 
 function onFrame(now, meta) {
@@ -163,7 +165,7 @@ function onFrame(now, meta) {
   const part = zooming ? run.zoom.region : view;
   wctx.drawImage(video, part.x, part.y, part.w, part.h, 0, 0, work.width, work.height);
   const got = run.sampler.read(wctx.getImageData(0, 0, work.width, work.height).data, work);
-  if (zooming) track(got, part, t);
+  if (zooming) { track(got, part, t); tension.look(got.look, t); }
 
   run.t0 ??= t;
   const sample = { t, c: got.c, m: got.m, ok: got.ok };
@@ -184,7 +186,7 @@ function onFrame(now, meta) {
     if (++run.ticks % 2 === 0) {
       run.shown = run.stable.update(run.est);
       if (run.shown) run.last = run.shown;
-      if (mode === 'face') { run.breath = breath.update(); if (run.breath) run.lastBreath = run.breath; }
+      if (mode === 'face') { run.breath = breath.update(); if (run.breath) run.lastBreath = run.breath; tension.update(t, run.shown, run.breath, run.ok); }
     }
     render();
   }
@@ -197,7 +199,7 @@ function track(got, part, t) {
     run.outline = run.at = null;
     run.lostAt ??= t;
     // Yüz uzun süre yoksa dönen başka biri olabilir: eski kişinin nabzını ona taşıma
-    if (t - run.lostAt > 3 && run.samples.some((x) => x.ok)) { run.samples.length = 0; run.stable = new Follower(); run.est = run.shown = null; heart?.restart(); breath.reset(); }
+    if (t - run.lostAt > 3 && run.samples.some((x) => x.ok)) { run.samples.length = 0; run.stable = new Follower(); run.est = run.shown = null; heart?.restart(); breath.reset(); tension.reset(); }
     z.update(null);
     return;
   }
@@ -271,6 +273,16 @@ function showBreath(rate, note) {
   setText($('breathNote'), note);
 }
 
+const LEVELS = ['Sakin hâline yakın', 'Biraz yükseldi', 'Belirgin yükseldi'];
+function showTension() {
+  const { ready, level, reason } = tension;
+  $('tension').dataset.level = ready ? level : '';
+  setText($('level'), ready ? LEVELS[level] : run.shown ? `Sakin hâl öğreniliyor, ${tension.left} sn` : 'Önce nabız bulunmalı');
+  setText($('why'), ready && level ? reason : '');
+  $('calm').hidden = !ready;
+}
+$('calm').onclick = () => { tension.reset(); if (run) showTension(); };
+
 function setText(el, text) { if (el.textContent !== text) el.textContent = text; } // ekran okuyucuyu boşuna konuşturma
 
 function setChecks(list) {
@@ -324,6 +336,7 @@ function render() {
     const wait = Math.ceil(Breath.FIRST_S + 3 - breath.seconds);
     showBreath(run.breath, run.breath ? 'Canlı' : !run.ok ? '' : breath.seen < 8 ? 'Omuzları da kareye al' : wait > 0 ? `${wait} sn` : 'Aranıyor');
   }
+  if (face) showTension();
   // Halka: ilk yarısı gereken süre, ikinci yarısı sinyalin gücü
   const fill = run.shown ? 100 : 45 * Math.min(1, clean / wait) + 45 * sure;
   $('fill').style.strokeDasharray = `${fill.toFixed(0)} 100`;

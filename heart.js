@@ -6,7 +6,7 @@
 
   // → { push(tile, t, done(value)), restart() }
   window.loadHeartModel = () => new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('heart-worker.js?v=8', document.baseURI), { type: 'module' });
+    const worker = new Worker(new URL('heart-worker.js?v=9', document.baseURI), { type: 'module' });
     const waiting = new Map();
     let id = 0, fresh = true;
     worker.onerror = (e) => reject(new Error(e.message || 'nabız modeli açılamadı'));

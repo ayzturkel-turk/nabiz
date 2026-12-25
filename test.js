@@ -164,3 +164,37 @@ test('nefes: görüntüdeki kaymayı ölçer', () => {
   }
   assert(b.rate !== null && Math.abs(b.rate - 16) <= 1, `${b.rate} ${b.quality}`);
 });
+
+// Sahte oturum: 60 sn sakin, sonra after ile değişen değerler; blink: dakikada göz kırpma
+function feel(after = {}, { seconds = 130, base = {} } = {}) {
+  const T = new Tension(), rand = rng(3), levels = [];
+  let next = 1;
+  for (let i = 0; i < seconds * 30; i++) {
+    const t = i / 30, v = { heart: 70, breath: 15, blink: 15, brow: 0.1, lips: 0.1, head: 0.3, ...base, ...(t > 60 ? after : {}) };
+    if (t > next + 0.2) next += 60 / v.blink * (0.7 + 0.6 * rand());
+    T.look({ blink: t > next ? 0.8 : 0.1, brow: v.brow, lips: v.lips, jaw: 0, yaw: v.head * Math.sin(3 * t), pitch: 0 }, t);
+    if (i % 30 === 29) { T.update(t, v.heart + 2 * rand(), v.breath + rand(), true); levels.push(T.level); }
+  }
+  return { T, levels };
+}
+test('gerginlik: sakin kalan kişide yükselmez', () => {
+  const { T, levels } = feel();
+  assert(T.ready && levels.every((l) => l === 0), levels.join(''));
+});
+test('gerginlik: göz kırpmayı sayar', () => {
+  const { T } = feel({}, { base: { blink: 24 } });
+  assert(Math.abs(T.signs.blink.now - 24) <= 5, T.signs.blink.now);
+});
+test('gerginlik: nabız ve nefes artınca yükselir, sebebini yazar', () => {
+  const { T } = feel({ heart: 84, breath: 21 });
+  assert(T.level === 1 && /nabız \+1\d/.test(T.reason) && /nefes \+/.test(T.reason), `${T.level} ${T.reason}`);
+  assert(feel({ heart: 95, breath: 25 }).T.level === 2);
+});
+test('gerginlik: yalnız yüz hareketi (konuşma, gülme) yükseltmez', () => {
+  assert(feel({ blink: 50, brow: 0.8, lips: 0.8, head: 6 }).T.level === 0);
+});
+test('gerginlik: nabız yokken ve baştan öğrenince hazır değil', () => {
+  const { T } = feel({}, { base: { heart: NaN } });
+  T.reset();
+  assert(!T.ready && T.level === 0);
+});
